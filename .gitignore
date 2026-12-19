@@ -1,0 +1,11 @@
+# Only original code, profile metadata, docs and tests are release candidates.
+/assets/
+/outputs/
+/runs/
+*.onnx
+*.rknn
+*.pt
+*.npz
+.venv/
+__pycache__/
+.pytest_cache/

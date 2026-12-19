@@ -1,0 +1,32 @@
+"""Use upstream assets without redistributing them in this repository."""
+from hashlib import sha256
+from urllib.request import urlopen
+
+from .catalog import ROOT
+
+UPSTREAM = {
+    "ffr_aegis_ultra": "zsibot/zsibot_model/286d4ebc2f7169629b8be3a1a32d094d010b74a7/zsl-1",
+    "go2": ("fan-ziqi/robot_lab/26acb225aad129e222da7a34ba11f39e29b73e39/"
+            "source/robot_lab/robot_lab/assets/data/Robots/unitree/go2_description"),
+}
+
+
+def ensure_inputs(fetch):
+    for line in (ROOT/"configs/demo.sha256").read_text().splitlines():
+        expected, name = line.split()
+        robot, relative = name.split("/", 1)
+        path = ROOT/"assets/source"/name
+        if path.exists():
+            if sha256(path.read_bytes()).hexdigest() != expected:
+                raise ValueError(f"Unexpected asset hash, refusing to overwrite {path}")
+            continue
+        if not fetch:
+            raise FileNotFoundError(f"{name}: supply local assets or use --fetch")
+        url = f"https://raw.githubusercontent.com/{UPSTREAM[robot]}/{relative}"
+        with urlopen(url, timeout=30) as response:
+            content = response.read()
+        if sha256(content).hexdigest() != expected:
+            raise ValueError(f"Hash mismatch for {name}")
+        path.parent.mkdir(exist_ok=True, parents=True)
+        with path.open("xb") as out:
+            out.write(content)

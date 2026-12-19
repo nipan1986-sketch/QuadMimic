@@ -1,0 +1,15 @@
+display_name: Unitree Go2
+source: {urdf: assets/source/go2/urdf/go2_description.urdf, mesh_dir: ../meshes}
+base_link: base
+legs:
+  FL: [FL_hip_joint, FL_thigh_joint, FL_calf_joint, FL_foot]
+  FR: [FR_hip_joint, FR_thigh_joint, FR_calf_joint, FR_foot]
+  RL: [RL_hip_joint, RL_thigh_joint, RL_calf_joint, RL_foot]
+  RR: [RR_hip_joint, RR_thigh_joint, RR_calf_joint, RR_foot]
+# Nominal simulation pose and gains only; do not deploy on hardware.
+home: [0.0, 0.8, -1.5]
+actuator: {kp: 20.0, kd: 0.7, effort: [23.7, 23.7, 45.43]}
+# Proxy geometry hints are not used by the URDF audit.
+foot_radius: 0.022
+trunk_box: {half: [0.1881, 0.04675, 0.057]}
+notes: {scope: simulation-only, expected_mass_kg: 16.087}

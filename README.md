@@ -1,0 +1,124 @@
+# QuadMimic
+
+Quadruped reference tracking in CPU MuJoCo. One command retargets a small
+foot-space motion, fits a separate linear PD correction for each robot and
+replays a held-out motion. This is a reproducible baseline, **not** a learned
+walking controller, SuperMimic training or a hardware release.
+
+### Quick start
+
+From the checkout root, with Python 3.10 on Linux:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m quadmimic.demo --fetch
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+`--fetch` downloads only missing URDF/collision inputs from pinned revisions of
+[zsibot_model](https://github.com/zsibot/zsibot_model/tree/286d4ebc2f7169629b8be3a1a32d094d010b74a7)
+and [robot_lab](https://github.com/fan-ziqi/robot_lab/tree/26acb225aad129e222da7a34ba11f39e29b73e39).
+See upstream terms for the models. Inputs are checked against `configs/demo.sha256`;
+omit the flag for offline runs. No L2 asset is required by this demo.
+
+The reference uses analytic diagonal toe-link offsets in the trunk frame and
+damped inverse kinematics. Fit a ridge regression on tracking errors from
+two PD rollouts (0.75 Hz / 12 mm and 1.25 Hz / 20 mm). Reload the fitted weights
+and run a separate 1 Hz / 16 mm rollout with and without compensation.
+The correction uses only the desired joint pose and its first difference,
+not feedback from the held-out run. The PD loop still uses measured joints.
+Both conditions use the same 80/3 simulation gains, 1 s settling, 2 s tracking,
+50 Hz targets and 500 Hz physics. Errors use original IK targets, not corrected
+commands. These offsets do not guarantee physical foot clearance.
+
+| Robot | PD joint RMSE (rad) | PD + correction (rad) |
+| --- | ---: | ---: |
+| FFR-Aegis-Ultra | 0.04993 | 0.02224 |
+| Go2 | 0.04980 | 0.01886 |
+
+Reproduced in a fresh local clone (Python 3.10.12, NumPy 2.2.6, PyYAML 6.0.5,
+MuJoCo 3.4.0). One interpolated reference and one reset per condition; no
+cross-skill or hardware generalization claim. In `outputs/demo/<robot>/`:
+`fit.npz` stores the correction, `metrics.json` contains both rollouts,
+and `replay.npz` stores named joint trajectories (not a video).
+
+| Profile | Local reference URDF | URDF mass (kg) | Verified in this package |
+| --- | --- | ---: | --- |
+| FFR-Aegis-Ultra | ZSL-1 | 15.186162 | Asset checks and CPU demo |
+| Zsibot L2 | XG2, point-foot variant | 20.952104 | Same checks; not a wheel model |
+| Unitree Go2 | go2_description | 16.087000 | Asset checks and CPU demo |
+
+### Reproduce the first check
+
+Python 3.10+, CPU only. Robot assets are external inputs. For the Aegis profile:
+
+```sh
+python -m pip install -r requirements.txt
+git clone https://github.com/zsibot/zsibot_model.git /tmp/quadmimic-zsl-model
+git -C /tmp/quadmimic-zsl-model checkout --detach 286d4ebc2f7169629b8be3a1a32d094d010b74a7
+mkdir -p assets/source
+ln -s /tmp/quadmimic-zsl-model/zsl-1 assets/source/ffr_aegis_ultra
+python -m quadmimic.asset_gate --robot ffr_aegis_ultra
+```
+
+Use the symlink only in a fresh clone. For L2 or Go2, supply your own compatible
+URDF and collision meshes at the locations in `configs/robots/`. Run
+`python -m quadmimic.asset_gate` with all three available. The JSON includes the
+source hash; these are the versions tested:
+
+```text
+ffr_aegis_ultra 992c91921be1099794554295f731064d108d096a5bb6068a9cdc35eb903e0c76
+l2              b358f0a2b2e166ef4f8f7f5c5dc5cf2f7e98f06ec952c063866341474ff4b8d0
+go2             6a39d3ef547d3165d957e42b6c11d59279814dbb28e7449486213818b6aee7b3
+```
+
+The importer adds a free root, preserves source inertias and collision geometry,
+and discards visual meshes. It checks mass, all 12 named moving joints, reference
+limits, foot quadrants and the joint-to-foot Jacobian over a 101-frame analytic
+diagonal-leg reference. Canonical order is FL, FR, RL, RR; map by **name**, not
+array index. There is no contact rollout or learning in this command.
+
+### Contact baseline
+
+This diagnostic uses a different, joint-space reference. To reproduce the
+collision failure, isolate the geometry change, then change only the PD gains:
+
+```sh
+.venv/bin/python -m quadmimic.pd_baseline --robot ffr_aegis_ultra --raw --trace-dir outputs/traces
+.venv/bin/python -m quadmimic.pd_baseline --robot ffr_aegis_ultra --trace-dir outputs/traces
+.venv/bin/python -m quadmimic.pd_baseline --robot ffr_aegis_ultra --stand-pd --trace-dir outputs/traces
+```
+
+At the nominal pose the raw convex thigh meshes intersect the trunk by up to
+82.5 mm **before** ground contact. The raw 20/0.7 run stops at 416 ms
+(0.802 rad). Replacing only those four collision shapes with capsules
+(20 mm radius, 90 mm half-length, center z = -100 mm) removes the initial
+contacts, preserving inertias. Tilt is then 0.101 rad at 416 ms, but a rear
+lower leg contacts the ground at 538 ms. The gate rejects this even though
+the rollout does not tip over. The 80/3 comparator passes. These are simulation
+assumptions; proxy geometry is not a validated replacement for CAD.
+
+`python -m quadmimic.pd_baseline` runs a separate single-initial-state experiment
+with gravity, a plane, ideal PD torque bounded per joint, 50 Hz reference updates
+and 500 Hz physics. Each robot gets one second to stand, followed by two seconds
+of in-place motion. Stop below 45% initial trunk height or above 0.8 rad tilt.
+Report an early stop even if no tracking window survived; missing metrics are
+not zero error. This baseline has neither a learned balance controller nor an
+identified actuator/latency model. Its ranking is not a hardware prediction.
+
+### Next acceptance gates
+
+1. Repeat with more initial states and validate proxy geometry before ranking
+   policies. Keep nominal simulation gains distinct from measured hardware parameters.
+2. Train separate randomly initialized trackers on documented reference sources.
+   Split by original clip before mirroring. Compare on held-out clips with the
+   same reset, seeds, disturbances and fault thresholds. Compare against PD, not
+   only training reward. Report failures as well as successes.
+3. Publish environment pins, per-source provenance, checkpoint lineage and a
+   fresh-clone reproduction. Only claim robot hardware results for the exact
+   controller, hardware revision and trials actually evaluated.
+
+Vendor assets, SDKs, hardware logs, teacher-derived weights and private training
+outputs are not included. A public release requires review of code ownership,
+project naming, asset and motion licenses, and any proposed weights separately.
