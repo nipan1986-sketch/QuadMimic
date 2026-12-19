@@ -1,0 +1,104 @@
+"""Supervised warm start of the upstream motion-conditioned policy, without OEM weights."""
+
+import argparse
+import json
+from dataclasses import asdict
+
+import numpy as np
+import torch
+from supermimic.policy.nets import Policy, PolicyCfg
+
+from .features import examples
+from .gait import OUT, ROBOTS, motions
+
+
+def train(robot, device, steps):
+    root = OUT / robot
+    inputs = []
+    for split, name, _ in motions():
+        if split == "train":
+            with np.load(root / split / (name + ".npz"), allow_pickle=False) as clip:
+                inputs.append(examples(clip))
+    obs, goal, action = [torch.tensor(np.vstack(a), device=device) for a in zip(*inputs)]
+    torch.manual_seed(31)
+    cfg = PolicyCfg(
+        nj=12,
+        goal_dim=340,
+        encoder_hidden=(384, 256),
+        decoder_hidden=(256, 192),
+        latent_dim=48,
+        goal_term_scale=(1.0, 5.0, 1.0, 2.0, 1.0, 2.5),
+    )
+    model = Policy(cfg).to(device)
+    opt = torch.optim.AdamW(model.parameters(), lr=0.002, weight_decay=1e-5)
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps, eta_min=5e-5)
+    for i in range(steps):
+        ids = torch.randint(len(goal), (256,), device=device)
+        # Prevent the decoder from solving the task by extrapolating past actions.
+        mask = torch.rand(256, 1, device=device) > 0.35
+        noise = torch.randn_like(obs[ids]) * 0.08
+        pred = model((obs[ids] + noise) * mask, goal[ids])
+        loss = (pred - action[ids]).square().mean()
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        opt.step()
+        schedule.step()
+        if (i + 1) % 500 == 0:
+            print(robot, i + 1, "action_rmse", loss.sqrt().item(), flush=True)
+    model.eval()
+    with torch.no_grad():
+        rmse = (model(obs, goal) - action).square().mean().sqrt().item()
+    print(robot, "train rmse", rmse, flush=True)
+    torch.save(
+        {
+            "policy": model.state_dict(),
+            "config": {"robot": robot, "policy": asdict(cfg), "env": {"future_frames": 10}},
+        },
+        root / "warm.pt",
+    )
+    model.cpu()
+    torch.onnx.export(
+        model,
+        (obs[:1].cpu(), goal[:1].cpu()),
+        str(root / "actor.onnx"),
+        input_names=["history", "goal"],
+        output_names=["action"],
+        dynamo=False,
+        opset_version=17,
+    )
+    import onnxruntime as ort
+
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 1
+    runner = ort.InferenceSession(
+        str(root / "actor.onnx"), opts, providers=["CPUExecutionProvider"]
+    )
+    errors = []
+    for idx in np.linspace(0, len(obs) - 1, 64, dtype=int):
+        a, b = obs[idx : idx + 1].cpu(), goal[idx : idx + 1].cpu()
+        result = runner.run(None, {"history": a.numpy(), "goal": b.numpy()})[0]
+        errors.append(float(np.max(np.abs(result - model(a, b).detach().numpy()))))
+    if not max(errors) < 1e-4:
+        raise RuntimeError("ONNX parity failed")
+    (root / "fit.json").write_text(
+        json.dumps(
+            {
+                "robot": robot,
+                "steps": steps,
+                "frames": len(obs),
+                "action_rmse": rmse,
+                "max_export_error": max(errors),
+            },
+            indent=2,
+        )
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--steps", type=int, default=4000)
+    parser.add_argument("--device", default="cuda:0")
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    for name in ROBOTS:
+        train(name, args.device, args.steps)

@@ -11,8 +11,8 @@ UPSTREAM = {
 }
 
 
-def ensure_inputs(fetch):
-    for line in (ROOT/"configs/demo.sha256").read_text().splitlines():
+def ensure_inputs(fetch, manifest="demo.sha256"):
+    for line in (ROOT/"configs"/manifest).read_text().splitlines():
         expected, name = line.split()
         robot, relative = name.split("/", 1)
         path = ROOT/"assets/source"/name

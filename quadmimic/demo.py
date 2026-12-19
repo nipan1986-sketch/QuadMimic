@@ -17,6 +17,17 @@ HOLDOUT = (1., 0.016)
 
 def retarget(model, cfg, hz, lift):
     """Track diagonal toe-link displacements in the trunk frame using damped IK."""
+    def goals(home):
+        for t in np.arange(100)/50:
+            wave = np.sin(2*np.pi*hz*t) * np.array([1., -1., -1., 1.])
+            goal = home.copy()
+            goal[:, 0] += 0.5*lift*wave
+            goal[:, 2] += lift*np.maximum(wave, 0)**2
+            yield goal
+    return solve_feet(model, cfg, goals)
+
+
+def solve_feet(model, cfg, goals):
     data = mj.MjData(model)
     joints = [model.joint(n).id for n in cfg.vendor_joint_names]
     qidx, vidx = model.jnt_qposadr[joints], model.jnt_dofadr[joints]
@@ -25,11 +36,7 @@ def retarget(model, cfg, hz, lift):
     mj.mj_forward(model, data)
     home = data.xpos[feet].copy()
     clip = []
-    for t in np.arange(100)/50:
-        wave = np.sin(2*np.pi*hz*t) * np.array([1., -1., -1., 1.])
-        goal = home.copy()
-        goal[:, 0] += 0.5*lift*wave
-        goal[:, 2] += lift*np.maximum(wave, 0)**2
+    for goal in goals(home):
         for _ in range(12):
             mj.mj_forward(model, data)
             err = goal - data.xpos[feet]

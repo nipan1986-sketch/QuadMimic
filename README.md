@@ -1,11 +1,43 @@
 # QuadMimic
 
-Quadruped reference tracking in CPU MuJoCo. One command retargets a small
-foot-space motion, fits a separate linear PD correction for each robot and
-replays a held-out motion. This is a reproducible baseline, **not** a learned
-walking controller, SuperMimic training or a hardware release.
+**One training pipeline, two quadrupeds.** Each robot learns a single policy
+for walking, left turns, right turns and transitions in MuJoCo.
 
-### Quick start
+[![Aegis and Go2 tracking a held-out route side by side in MuJoCo](media/quadmimic-walk-turn.gif)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-walk-turn.mp4)
+
+[Full video (MP4, 1536 x 864)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-walk-turn.mp4) · [Reproduce the run](WALK_TURN.md) · [All 32 results](results/walk-turn.csv)
+
+The gray line shows each robot's reference and orange shows its simulated
+path. The video renders the **ONNX-controlled rollout**, not the reference
+poses. Both policies run at 50 Hz with 500 Hz physics.
+
+### M2: Walk and turn
+
+| Robot | Forward in 4 s | Left arc in 3 s | Right arc in 3 s | Route XY RMSE | Route peak yaw error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FFR-Aegis-Ultra | 2.03 m | +129.9° | -126.0° | 1.11 cm | 0.85° |
+| Unitree Go2 | 1.98 m | +116.4° | -107.0° | 1.40 cm | 1.13° |
+
+These are four separate held-out clips at nominal reset. The 9.5 s video
+shows the combined route. Both robots passed all four clips at nominal reset
+and three small initial-state perturbations each. Freezing the reference at
+frame zero reduced forward travel to about 1 mm or less in 4 s.
+
+M2 uses supervised imitation of synthetic IK/PD demonstrations with the
+SuperMimic policy architecture. We train separate weights from scratch for
+each robot. This is flat-ground reference tracking, not a joystick controller,
+world-model training or a hardware test.
+
+After [environment setup](WALK_TURN.md#setup), run both robots end to end:
+
+```sh
+MUJOCO_GL=egl .venv/bin/python -m quadmimic.walk_turn --trainer ../supermimic-quadruped/.venv/bin/python --fetch --video
+```
+
+### Quick start: CPU-only baseline
+
+This earlier example fits a linear PD correction for a small in-place motion.
+It does not train the walking policies shown above.
 
 From the checkout root, with Python 3.10 on Linux:
 
@@ -51,9 +83,9 @@ tracker and world-model smoke test using SuperMimic. The table above is
 
 | Profile | Local reference URDF | URDF mass (kg) | Verified in this package |
 | --- | --- | ---: | --- |
-| FFR-Aegis-Ultra | ZSL-1 | 15.186162 | Asset checks and CPU demo |
-| Zsibot L2 | XG2, point-foot variant | 20.952104 | Same checks; not a wheel model |
-| Unitree Go2 | go2_description | 16.087000 | Asset checks and CPU demo |
+| FFR-Aegis-Ultra | ZSL-1 | 15.186162 | Asset checks, CPU demo, walk and turn |
+| Zsibot L2 | XG2, point-foot variant | 20.952104 | Bring your own model; asset checks only |
+| Unitree Go2 | go2_description | 16.087000 | Asset checks, CPU demo, walk and turn |
 
 ### Reproduce the first check
 
@@ -117,10 +149,9 @@ identified actuator/latency model. Its ranking is not a hardware prediction.
 
 1. Repeat with more initial states and validate proxy geometry before ranking
    policies. Keep nominal simulation gains distinct from measured hardware parameters.
-2. Train separate randomly initialized trackers on documented reference sources.
-   Split by original clip before mirroring. Compare on held-out clips with the
-   same reset, seeds, disturbances and fault thresholds. Compare against PD, not
-   only training reward. Report failures as well as successes.
+2. Compare against direct IK target replay under disturbances. Test new
+   gait frequencies, longer clips and more training seeds before claiming
+   generalization beyond these synthetic motions.
 3. Publish environment pins, per-source provenance, checkpoint lineage and a
    fresh-clone reproduction. Only claim robot hardware results for the exact
    controller, hardware revision and trials actually evaluated.
