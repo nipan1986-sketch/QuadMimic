@@ -11,7 +11,7 @@ from .asset_gate import import_urdf
 from .catalog import LEGS, load, robot_names
 
 
-def build(cfg, raw=False):
+def robot_spec(cfg, raw=False):
     spec, source, digest = import_urdf(cfg)
     capsule = cfg.notes.get("thigh_capsule") if not raw else None
     if capsule:
@@ -25,6 +25,12 @@ def build(cfg, raw=False):
             thigh.add_geom(name=f"{leg}_thigh_proxy", type=mj.mjtGeom.mjGEOM_CAPSULE,
                            size=[capsule["radius"], capsule["half_length"], 0],
                            pos=[0, 0, capsule["center_z"]])
+    return spec, source, digest
+
+
+def build(cfg, raw=False):
+    spec, source, digest = robot_spec(cfg, raw)
+    capsule = cfg.notes.get("thigh_capsule") if not raw else None
     spec.worldbody.add_geom(name="ground", type=mj.mjtGeom.mjGEOM_PLANE,
                             size=[2, 2, 0.1])
     model = spec.compile()
@@ -54,7 +60,7 @@ def contact_frame(model, data, tick, base, ground):
 
 
 def simulate(cfg, model, *, z0=None, trace=None, foot_geoms=None,
-             reference=None, correction=None, samples=None):
+             reference=None, correction=None, samples=None, states=None):
     data = mj.MjData(model)
     ids = [model.joint(name).id for name in cfg.vendor_joint_names]
     qi, vi = model.jnt_qposadr[ids], model.jnt_dofadr[ids]
@@ -91,6 +97,8 @@ def simulate(cfg, model, *, z0=None, trace=None, foot_geoms=None,
     for tick in range(1500):
         # One second of standing, then two cycles of diagonal joint motion.
         if tick % 10 == 0:
+            if states is not None and tick >= 500:
+                states.append((data.qpos.copy(), data.qvel.copy()))
             phase = 2*np.pi*(tick-500)/500
             wave = np.sin(phase) * np.array([1, -1, -1, 1]) if tick >= 500 else np.zeros(4)
             desired = home + (wave[:, None] * [0, 0.08, -0.12]).ravel()

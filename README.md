@@ -43,6 +43,12 @@ cross-skill or hardware generalization claim. In `outputs/demo/<robot>/`:
 `fit.npz` stores the correction, `metrics.json` contains both rollouts,
 and `replay.npz` stores named joint trajectories (not a video).
 
+### Optional GPU tracker experiment
+
+See [the experimental training guide](TRAINING.md) for a separate neural
+tracker and world-model smoke test using SuperMimic. The table above is
+**only** the CPU regression demo. No GPU is required for the quick start.
+
 | Profile | Local reference URDF | URDF mass (kg) | Verified in this package |
 | --- | --- | ---: | --- |
 | FFR-Aegis-Ultra | ZSL-1 | 15.186162 | Asset checks and CPU demo |

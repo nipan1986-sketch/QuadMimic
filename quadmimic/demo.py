@@ -11,6 +11,9 @@ from .catalog import LEGS, load
 from .pd_baseline import build, simulate
 from .sources import ensure_inputs
 
+TRAIN = ((0.75, 0.012), (1.25, 0.020))
+HOLDOUT = (1., 0.016)
+
 
 def retarget(model, cfg, hz, lift):
     """Track diagonal toe-link displacements in the trunk frame using damped IK."""
@@ -61,8 +64,7 @@ def demo(name, out):
     model, digest = build(cfg)
     out.mkdir(parents=True, exist_ok=True)
     home = np.tile(cfg.home, 4)
-    train = [(0.75, 0.012), (1.25, 0.020)]
-    holdout = (1., 0.016)
+    train, holdout = TRAIN, HOLDOUT
     xs, ys = [], []
     for params in train:
         ref = retarget(model, cfg, *params)
