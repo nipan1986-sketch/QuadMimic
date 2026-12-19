@@ -51,7 +51,7 @@ tracker and world-model smoke test using SuperMimic. The table above is
 
 | Profile | Local reference URDF | URDF mass (kg) | Verified in this package |
 | --- | --- | ---: | --- |
-| FFR-Aegis-Ultra | ZSL-1 | 15.186162 | Asset checks and CPU demo |
+| FFR-Aegis-Ultra | Aegis | 15.186162 | Asset checks and CPU demo |
 | Zsibot L2 | XG2, point-foot variant | 20.952104 | Same checks; not a wheel model |
 | Unitree Go2 | go2_description | 16.087000 | Asset checks and CPU demo |
 
