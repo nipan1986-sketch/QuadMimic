@@ -116,19 +116,21 @@ def font(size, weight="Bold"):
 
 
 class Panel:
-    def __init__(self, name, side):
+    def __init__(self, name, side, skills=False):
         cfg = load(name)
         self.name, self.color = cfg.display_name, COLORS[side]
         self.model = visuals(cfg, [".02 .55 .45", ".1 .37 .85"][side])
         self.data = mj.MjData(self.model)
         self.renderer = mj.Renderer(self.model, width=WIDTH, height=HEIGHT)
-        folder = OUT / name
+        folder = (OUT.with_name("skills") if skills else OUT) / name
         report = json.loads((folder / "gate.json").read_text())
         if not all(c["passed"] for c in report["clips"].values()):
             raise ValueError("Failed evaluation")
-        path = folder / "route_replay.npz"
+        key = "routine" if skills else "route"
+        self.windows = report["clips"][key].get("windows")
+        path = folder / f"{key}_replay.npz"
         if (
-            report["clips"]["route"]["replay_sha256"] != sha256(path.read_bytes()).hexdigest()
+            report["clips"][key]["replay_sha256"] != sha256(path.read_bytes()).hexdigest()
             or report["actor_sha256"] != sha256((folder / "actor.onnx").read_bytes()).hexdigest()
         ):
             raise ValueError("Actor or route changed; rerun gait_eval")
@@ -137,6 +139,8 @@ class Panel:
             self.ref = replay["reference"]
         self.cam = mj.MjvCamera()
         self.cam.distance, self.cam.elevation, self.cam.azimuth = 1.62, -25, 117
+        if skills:
+            self.cam.azimuth, self.cam.elevation = -123, -18
         w, x, y, z = self.actual[:, 3:7].T
         self.yaw = np.rad2deg(np.unwrap(np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))))
         self.distance = np.r_[
@@ -175,6 +179,22 @@ class Panel:
     def minimap(self, i):
         thumb = Image.new("RGB", (420, 330), "#f6f9fc")
         draw = ImageDraw.Draw(thumb)
+        if self.windows:
+            # Height strip for the crouch, where horizontal travel is near zero.
+            draw.text((25, 15), "BODY HEIGHT", font=font(40), fill=NAVY)
+            for data, color, width in [
+                (self.ref, "#718299", 12),
+                (self.actual[: i + 1], "#e86912", 7),
+            ]:
+                pts = [
+                    (25 + 370 * j / len(self.actual), 310 - 650 * z)
+                    for j, z in enumerate(data[:, 2])
+                ]
+                if len(pts) > 1:
+                    draw.line(pts, fill=color, width=width)
+            x, y = pts[-1]
+            draw.ellipse((x - 13, y - 13, x + 13, y + 13), fill=self.color)
+            return thumb.resize((140, 110), Image.Resampling.LANCZOS)
 
         def points(path):
             return [tuple(p) for p in (path[:, :2] * [120, -120] + [45, 292])]
@@ -188,13 +208,16 @@ class Panel:
 
 
 def compose(panels, i):
+    windows = panels[0].windows
+    duration = len(panels[0].actual)
     image = Image.new("RGB", (WIDTH * 2, 864), NAVY)
     d = ImageDraw.Draw(image)
     d.text((34, 18), "QuadMimic", font=font(42, "Black"), fill="white")
-    d.text((286, 30), "WALK + TURN    /    MUJOCO CLOSED LOOP", font=font(21), fill="#bdd0e2")
+    title = "MULTI-SKILL" if windows else "WALK + TURN"
+    d.text((286, 30), title + "    /    MUJOCO CLOSED LOOP", font=font(21), fill="#bdd0e2")
     d.text(
         (WIDTH * 2 - 32, 26),
-        f"{i / RATE:04.2f} s    /    9.50 s",
+        f"{i / RATE:04.2f} s    /    {duration / RATE:.2f} s",
         anchor="ra",
         font=font(25),
         fill="white",
@@ -223,18 +246,31 @@ def compose(panels, i):
         fill="#b9cce0",
         anchor="ra",
     )
-    for start, end, text in [
+    timeline = [
         (0, 125, "WALK"),
         (125, 225, "LEFT"),
         (225, 300, "WALK"),
         (300, 400, "RIGHT"),
         (400, 475, "WALK"),
-    ]:
-        x0, x1 = 30 + 1476 * start / 475, 30 + 1476 * end / 475
+    ]
+    if windows:
+        down, rise, shift, lower, leave = (
+            windows[k][0] for k in ("down", "rise", "shift", "lower", "exit")
+        )
+        timeline = [
+            (0, down, "WALK + TURN"),
+            (down, rise, "CROUCH"),
+            (rise, shift, "RISE"),
+            (shift, lower, "OFFER PAW"),
+            (lower, leave, "STAND"),
+            (leave, duration, "TURN + WALK"),
+        ]
+    for start, end, text in timeline:
+        x0, x1 = 30 + 1476 * start / duration, 30 + 1476 * end / duration
         active = start <= i < end
         d.rectangle((x0, 806, x1 - 6, 811), fill="#47596b")
         if i >= start:
-            d.rectangle((x0, 806, min(x1 - 6, 30 + 1476 * i / 475), 811), fill="#ff9c43")
+            d.rectangle((x0, 806, min(x1 - 6, 30 + 1476 * i / duration), 811), fill="#ff9c43")
         d.text(
             ((x0 + x1) / 2, 833),
             text,
@@ -249,13 +285,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--preview", type=int)
     parser.add_argument("--fetch", action="store_true")
+    parser.add_argument("--skills", action="store_true")
     args = parser.parse_args()
     ensure_inputs(args.fetch)
     ensure_inputs(args.fetch, "visuals.sha256")
-    panels = [Panel(n, i) for i, n in enumerate(ROBOTS)]
+    output = OUT.with_name("skills") if args.skills else OUT
+    panels = [Panel(n, i, args.skills) for i, n in enumerate(ROBOTS)]
     try:
         if args.preview is not None:
-            compose(panels, args.preview).save(OUT / "preview.png")
+            compose(panels, args.preview).save(output / "preview.png")
         else:
             command = [
                 "ffmpeg",
@@ -280,7 +318,7 @@ if __name__ == "__main__":
                 "yuv420p",
                 "-movflags",
                 "+faststart",
-                str(OUT / "tracking.mp4"),
+                str(output / "tracking.mp4"),
             ]
             with subprocess.Popen(command, stdin=subprocess.PIPE) as process:
                 for i in range(0, len(panels[0].actual), 2):

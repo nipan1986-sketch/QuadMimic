@@ -1,7 +1,36 @@
 # QuadMimic
 
-**One training pipeline, two quadrupeds.** Each robot learns a single policy
-for walking, left turns, right turns and transitions in MuJoCo.
+**One training pipeline, two quadrupeds.** Aegis and Go2 each learn a single
+policy that walks, turns, crouches, rises, offers a paw and walks away.
+
+[![Aegis and Go2 performing a continuous multi-skill routine in MuJoCo](media/quadmimic-skills.gif)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4)
+
+[Full video (MP4)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4) · [Reproduce M3](MULTI_SKILL.md) · [All 56 results](results/multi-skill.csv)
+
+### M3: One policy through the transitions
+
+The **13.88 s** sequence above was held out of training. Each ONNX policy
+follows a changing motion reference in MuJoCo without switching weights or
+resetting the robot. The inset compares reference and actual body height.
+
+| Nominal routine | Crouch height | Restored height | Three-foot support | Walk-away displacement |
+| --- | ---: | ---: | ---: | ---: |
+| FFR-Aegis-Ultra | 14.25 cm | 32.14 cm | 0.88 s | 0.96 m |
+| Unitree Go2 | 13.56 cm | 31.71 cm | 0.88 s | 0.95 m |
+
+Both robots passed the original 32 gait checks and 24 additional cases.
+Tracking error on the original route increased slightly; see the
+[comparison and limits](MULTI_SKILL.md#results). This is a deep crouch and
+a free-space paw gesture in flat-ground simulation, not fall recovery or
+interaction with a person.
+
+After [environment setup](WALK_TURN.md#setup), run M3 for both robots:
+
+```sh
+MUJOCO_GL=egl .venv/bin/python -m quadmimic.walk_turn --skills --trainer ../supermimic-quadruped/.venv/bin/python --fetch --video
+```
+
+### M2: Walk and turn
 
 [![Aegis and Go2 tracking a held-out route side by side in MuJoCo](media/quadmimic-walk-turn.gif)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-walk-turn.mp4)
 
@@ -10,8 +39,6 @@ for walking, left turns, right turns and transitions in MuJoCo.
 The gray line shows each robot's reference and orange shows its simulated
 path. The video renders the **ONNX-controlled rollout**, not the reference
 poses. Both policies run at 50 Hz with 500 Hz physics.
-
-### M2: Walk and turn
 
 | Robot | Forward in 4 s | Left arc in 3 s | Right arc in 3 s | Route XY RMSE | Route peak yaw error |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -83,9 +110,9 @@ tracker and world-model smoke test using SuperMimic. The table above is
 
 | Profile | Local reference URDF | URDF mass (kg) | Verified in this package |
 | --- | --- | ---: | --- |
-| FFR-Aegis-Ultra | Aegis | 15.186162 | Asset checks, CPU demo, walk and turn |
+| FFR-Aegis-Ultra | Aegis | 15.186162 | Asset checks, CPU demo, M2 and M3 |
 | Zsibot L2 | XG2, point-foot variant | 20.952104 | Bring your own model; asset checks only |
-| Unitree Go2 | go2_description | 16.087000 | Asset checks, CPU demo, walk and turn |
+| Unitree Go2 | go2_description | 16.087000 | Asset checks, CPU demo, M2 and M3 |
 
 ### Reproduce the first check
 

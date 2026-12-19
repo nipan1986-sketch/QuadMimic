@@ -9,13 +9,14 @@ import torch
 from supermimic.policy.nets import Policy, PolicyCfg
 
 from .features import examples
-from .gait import OUT, ROBOTS, motions
+from .gait import OUT, ROBOTS
+from .skills import clips
 
 
-def train(robot, device, steps):
-    root = OUT / robot
+def train(robot, device, steps, skills=False):
+    root = (OUT.with_name("skills") if skills else OUT) / robot
     inputs = []
-    for split, name, _ in motions():
+    for split, name, _ in clips(skills):
         if split == "train":
             with np.load(root / split / (name + ".npz"), allow_pickle=False) as clip:
                 inputs.append(examples(clip))
@@ -96,9 +97,10 @@ def train(robot, device, steps):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--steps", type=int, default=4000)
+    parser.add_argument("--steps", type=int)
+    parser.add_argument("--skills", action="store_true")
     parser.add_argument("--device", default="cuda:0")
     args = parser.parse_args()
     torch.set_num_threads(1)
     for name in ROBOTS:
-        train(name, args.device, args.steps)
+        train(name, args.device, args.steps or (8000 if args.skills else 4000), args.skills)

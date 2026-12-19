@@ -1,17 +1,18 @@
 """Paired 50 Hz ONNX controller / 500 Hz MuJoCo closed-loop test."""
 
+import argparse
 import csv
 import json
 from hashlib import sha256
 
 import mujoco as mj
 import numpy as np
-import onnxruntime as ort
 
 from .catalog import LEGS, load
 from .features import HOME, SCALE, flatten, goals, observation
-from .gait import OUT, ROBOTS, motions, path_of, simulate
+from .gait import OUT, RATE, ROBOTS, path_of, simulate
 from .pd_baseline import build
+from .skills import clips
 
 
 def controller(net, goal):
@@ -55,19 +56,70 @@ def score(model, cfg, q, ref, feet):
     }
 
 
-def evaluate(name, seed=None):
-    folder = OUT / name
+def skill_metrics(model, cfg, q, ref, windows, loads):
+    """Check physical outcomes at prescribed times, not just joint similarity."""
+    stats = {}
+    passed = True
+    if "low" in windows:
+        low = slice(*windows["low"])
+        restored = slice(windows["upright"][1] - 15, windows["upright"][1])
+        stats["low_height_m"] = float(np.median(q[low, 2]))
+        stats["rise_height_m"] = float(np.min(q[restored, 2]))
+        stats["height_error_m"] = float(np.max(np.abs(q[:, 2] - ref[:, 2])))
+        passed &= (
+            np.all(q[low, 2] < 0.165)
+            and stats["rise_height_m"] > 0.29
+            and stats["height_error_m"] < 0.035
+        )
+    if "offer" in windows:
+        start, stop = windows["offer"]
+        data = mj.MjData(model)
+        fl = model.body(cfg.legs["FL"][3]).id
+        raised = []
+        for pose in q[start:stop]:
+            data.qpos[:] = pose
+            mj.mj_kinematics(model, data)
+            raised.append(data.xpos[fl, 2])
+        stats["paw_height_m"] = float(np.median(raised))
+        # The forces are sampled at the last physics tick of the preceding action.
+        f = loads[start - 1 : stop - 1]
+        valid = (np.asarray(raised) > 0.105) & (f[:, 0] < 1.0) & (f[:, 1:] > 1.0).all(axis=1)
+        boundaries = np.flatnonzero(~np.r_[False, valid, False])
+        stats["tripod_s"] = float((np.diff(boundaries) - 1).max() / RATE)
+        ready = windows["ready"][1]
+        passed &= stats["tripod_s"] >= 0.5 and np.all(loads[ready - 11 : ready - 1] > 1.0)
+    if "exit" in windows:
+        start = windows["exit"][0]
+        stats["exit_m"] = float(np.linalg.norm(q[-1, :2] - q[start, :2]))
+        passed &= stats["exit_m"] > 0.65
+    return stats, bool(passed)
+
+
+def evaluate(name, seed=None, skills=False):
+    import onnxruntime as ort
+
+    folder = (OUT.with_name("skills") if skills else OUT) / name
     cfg = load(name)
     model, digest = build(cfg)
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 1
     net = ort.InferenceSession(str(folder / "actor.onnx"), opts, providers=["CPUExecutionProvider"])
     rows = {}
-    for split, key, _ in motions():
+    for split, key, _ in clips(skills):
         if split != "holdout":
             continue
         with np.load(folder / split / (key + ".npz")) as f:
             ref = {k: f[k] for k in ("qpos", "qvel", "names")}
+            windows = json.loads(str(f["windows"])) if skills else {}
+        required = {
+            "crouch": {"low", "crouch", "upright"},
+            "offer": {"offer", "ready"},
+            "routine": {"low", "crouch", "upright", "offer", "ready", "exit"},
+        }.get(key, set())
+        if not required.issubset(windows) or bool(required) != bool(windows):
+            raise ValueError(f"Unexpected skill windows for {key}")
+        if any(not 0 <= a < b <= len(ref["qpos"]) for a, b in windows.values()):
+            raise ValueError(f"Invalid skill timing for {key}")
         if list(ref["names"]) != [model.joint(i).name for i in range(1, 13)]:
             raise ValueError("Wrong joint order")
         goal = goals(ref["qpos"], ref["qvel"])
@@ -79,9 +131,17 @@ def evaluate(name, seed=None):
             ("frozen", controller(net, frozen)),
             ("actor", controller(net, goal)),
         ]:
-            states, _ = simulate(model, cfg, len(goal), actor, seed)
+            loads = [] if windows and label == "actor" else None
+            states, _ = simulate(
+                model, cfg, len(goal), actor, seed, low_window=windows.get("crouch"), contacts=loads
+            )
             poses = np.stack([p for p, _ in states])
             record[label] = score(model, cfg, poses, ref, feet)
+            if loads is not None:
+                record["skills"], record["skills_passed"] = skill_metrics(
+                    model, cfg, poses, ref["qpos"], windows, np.asarray(loads)
+                )
+                record["windows"] = windows
             if label == "actor" and seed is None:
                 np.savez(folder / f"{key}_replay.npz", qpos=poses, reference=ref["qpos"])
                 record["replay_sha256"] = sha256(
@@ -94,7 +154,12 @@ def evaluate(name, seed=None):
             and a["max_yaw_error_deg"] < 18
             and a["joint_rmse_rad"] < min(0.1, b["joint_rmse_rad"] * 0.5)
             and a["foot_rmse_m"] < min(0.03, b["foot_rmse_m"] * 0.5, f["foot_rmse_m"] * 0.5)
-            and a["xy_rmse_m"] < f["xy_rmse_m"] * 0.5
+            and (
+                a["xy_rmse_m"] < 0.05
+                if key in ("crouch", "offer")
+                else a["xy_rmse_m"] < f["xy_rmse_m"] * 0.5
+            )
+            and record.get("skills_passed", True)
         )
         if key == "walk":
             passed &= a["dx_m"] > 1.5
@@ -115,10 +180,13 @@ def evaluate(name, seed=None):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--skills", action="store_true")
+    args = parser.parse_args()
     results = []
     for robot in ROBOTS:
         for seed in (None, 1, 2, 3):
-            report = evaluate(robot, seed)
+            report = evaluate(robot, seed, args.skills)
             for clip, record in report["clips"].items():
                 results.append(
                     dict(
@@ -129,10 +197,13 @@ if __name__ == "__main__":
                         **record["actor"],
                         zero_xy_rmse_m=record["zero"]["xy_rmse_m"],
                         frozen_xy_rmse_m=record["frozen"]["xy_rmse_m"],
+                        **record.get("skills", {}),
                     )
                 )
-    with (OUT / "scores.csv").open("w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=results[0].keys(), lineterminator="\n")
+    output = OUT.with_name("skills") if args.skills else OUT
+    with (output / "scores.csv").open("w", newline="") as file:
+        fields = list(dict.fromkeys(k for row in results for k in row))
+        writer = csv.DictWriter(file, fieldnames=fields, lineterminator="\n")
         writer.writeheader()
         writer.writerows(results)
     if not all(row["passed"] for row in results):

@@ -14,6 +14,7 @@ def main():
     )
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--video", action="store_true")
+    parser.add_argument("--skills", action="store_true")
     args = parser.parse_args()
     fetch = ["--fetch"] if args.fetch else []
     stages = [
@@ -24,7 +25,8 @@ def main():
     if args.video:
         stages.append((sys.executable, "film", fetch))
     for python, module, flags in stages:
-        subprocess.run([python, "-m", "quadmimic." + module, *flags], cwd=ROOT, check=True)
+        mode = ["--skills"] if args.skills else []
+        subprocess.run([python, "-m", "quadmimic." + module, *flags, *mode], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

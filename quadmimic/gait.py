@@ -43,7 +43,7 @@ def targets(model, cfg, command, frequency=2.0, lift=0.075, bias=-0.028, lead=-0
     return canonical[:, order]
 
 
-def simulate(model, cfg, n, controller, seed=None):
+def simulate(model, cfg, n, controller, seed=None, *, low_window=None, contacts=None):
     d = mj.MjData(model)
     feet = [model.body(cfg.legs[l][3]).id for l in LEGS]
     ground = model.geom("ground").id
@@ -76,11 +76,24 @@ def simulate(model, cfg, n, controller, seed=None):
                 80 * (target - d.qpos[7:]) - 3 * d.qvel[6:], -effort, effort
             )
             mj.mj_step(model, d)
-            if not np.isfinite(d.qpos).all() or d.qpos[2] < 0.19 or d.xmat[1, 8] < np.cos(0.65):
+            crouching = low_window is not None and low_window[0] <= i < low_window[1]
+            if (
+                not np.isfinite(d.qpos).all()
+                or d.qpos[2] < (0.09 if crouching else 0.19)
+                or d.xmat[1, 8] < np.cos(0.65)
+            ):
                 raise ValueError(f"fall at {i}")
             for c in d.contact:
                 if ground in c.geom and model.geom_bodyid[c.geom1 + c.geom2 - ground] not in feet:
                     raise ValueError(f"nonfoot at {i}")
+        if contacts is not None and i >= 0:
+            forces = np.zeros(4)
+            wrench = np.empty(6)
+            for j, c in enumerate(d.contact):
+                if ground in c.geom and c.efc_address >= 0:
+                    mj.mj_contactForce(model, d, j, wrench)
+                    forces[feet.index(model.geom_bodyid[c.geom1 + c.geom2 - ground])] += wrench[0]
+            contacts.append(forces)
     return states, np.array(actions)
 
 
@@ -130,15 +143,18 @@ def motions():
     )
 
 
-def generate(robot):
+def generate(robot, skills=False):
     cfg = load(robot)
     model, digest = build(cfg)
-    folder = OUT / robot
+    folder = (OUT.with_name("skills") if skills else OUT) / robot
     records = []
-    for split, name, segments in motions():
-        cmd = commands(segments)
-        q = targets(model, cfg, cmd)
-        states, a = simulate(model, cfg, len(q), lambda i, d, targets=q: targets[i])
+    from .skills import clips, sequence
+
+    for split, name, segments in clips(skills):
+        q, windows = sequence(model, cfg, segments)
+        states, a = simulate(
+            model, cfg, len(q), lambda i, d, targets=q: targets[i], low_window=windows.get("crouch")
+        )
         path = folder / split / (name + ".npz")
         path.parent.mkdir(parents=True, exist_ok=True)
         np.savez(
@@ -146,6 +162,7 @@ def generate(robot):
             qpos=np.stack([p for p, _ in states]),
             qvel=np.stack([v for _, v in states]),
             target=a,
+            windows=json.dumps(windows),
             names=[model.joint(i).name for i in range(1, 13)],
         )
         records.append(
@@ -167,7 +184,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--robot", choices=ROBOTS)
     parser.add_argument("--fetch", action="store_true")
+    parser.add_argument("--skills", action="store_true")
     args = parser.parse_args()
     ensure_inputs(args.fetch)
     for robot in [args.robot] if args.robot else ROBOTS:
-        generate(robot)
+        generate(robot, args.skills)
