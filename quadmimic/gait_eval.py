@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+from collections import deque
 from hashlib import sha256
 
 import mujoco as mj
@@ -15,19 +16,26 @@ from .pd_baseline import build
 from .skills import clips
 
 
-def controller(net, goal):
-    history = []
+def tracker(net):
+    history = deque(maxlen=10)
     previous = np.zeros(12)
 
-    def step(i, data):
-        history.append(observation(data.qpos, data.qvel, previous))
-        idx = np.maximum(0, np.arange(i - 9, i + 1))
-        obs = flatten(np.stack([history[j] for j in idx]))
-        act = net.run(None, {"history": obs[None], "goal": goal[i : i + 1]})[0][0]
+    def step(data, goal):
+        current = observation(data.qpos, data.qvel, previous)
+        if not history:
+            history.extend([current] * 9)
+        history.append(current)
+        obs = flatten(np.stack(history))
+        act = net.run(None, {"history": obs[None], "goal": goal[None]})[0][0]
         previous[:] = act
         return HOME + SCALE * act
 
     return step
+
+
+def controller(net, goal):
+    track = tracker(net)
+    return lambda i, data: track(data, goal[i])
 
 
 def foot_positions(model, cfg, poses):

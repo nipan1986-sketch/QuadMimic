@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from collections import deque
 
 import mujoco as mj
 import numpy as np
@@ -43,57 +44,85 @@ def targets(model, cfg, command, frequency=2.0, lift=0.075, bias=-0.028, lead=-0
     return canonical[:, order]
 
 
-def simulate(model, cfg, n, controller, seed=None, *, low_window=None, contacts=None):
-    d = mj.MjData(model)
-    feet = [model.body(cfg.legs[l][3]).id for l in LEGS]
-    ground = model.geom("ground").id
-    home = np.tile(cfg.home, 4)
-    effort = np.tile(cfg.effort, 4)
-    d.qpos[7:] = home
-    d.qpos[2] = 0.34
-    states, actions = [], []
-    for i in range(-25, n):
-        if i == 0 and seed is not None:
-            rng = np.random.default_rng(seed)
-            d.qpos[7:] += rng.uniform(-0.01, 0.01, 12)
-            d.qvel[:3] += rng.uniform(-0.03, 0.03, 3)
-            d.qvel[3:6] += rng.uniform(-0.05, 0.05, 3)
-        mj.mj_forward(model, d)
-        if i >= 0:
-            states.append((d.qpos.copy(), d.qvel.copy()))
-            target = controller(i, d)
-            actions.append(target)
-        else:
-            target = home
+class SimulationFault(ValueError):
+    """The simulated robot violated a rollout constraint."""
+
+
+class Plant:
+    """Shared 500 Hz plant. Delay applies to targets, not measured PD feedback."""
+
+    def __init__(self, model, cfg, delay_ms=0):
+        if delay_ms < 0 or delay_ms % 2:
+            raise ValueError("Delay must be a non-negative multiple of 2 ms")
+        self.model = model
+        self.data = mj.MjData(model)
+        self.feet = [model.body(cfg.legs[l][3]).id for l in LEGS]
+        self.ground = model.geom("ground").id
+        self.home = np.tile(cfg.home, 4)
+        self.effort = np.tile(cfg.effort, 4)
+        self.data.qpos[7:] = self.home
+        self.data.qpos[2] = 0.34
+        self.pending = deque([self.home] * (delay_ms // 2))
+        for i in range(-25, 0):
+            mj.mj_forward(model, self.data)
+            self.step(self.home, i)
+
+    def step(self, target, i, crouching=False):
+        model, d = self.model, self.data
         if (
             not np.isfinite(target).all()
             or np.any(target < model.jnt_range[1:, 0])
             or np.any(target > model.jnt_range[1:, 1])
         ):
-            raise ValueError(f"joint limit at {i}")
+            raise SimulationFault(f"joint limit at {i}")
         for _ in range(SUBSTEPS):
+            self.pending.append(target)
+            self.applied = self.pending.popleft()
             d.qfrc_applied[6:] = np.clip(
-                80 * (target - d.qpos[7:]) - 3 * d.qvel[6:], -effort, effort
+                80 * (self.applied - d.qpos[7:]) - 3 * d.qvel[6:], -self.effort, self.effort
             )
             mj.mj_step(model, d)
-            crouching = low_window is not None and low_window[0] <= i < low_window[1]
             if (
                 not np.isfinite(d.qpos).all()
                 or d.qpos[2] < (0.09 if crouching else 0.19)
                 or d.xmat[1, 8] < np.cos(0.65)
             ):
-                raise ValueError(f"fall at {i}")
+                raise SimulationFault(f"fall at {i}")
             for c in d.contact:
-                if ground in c.geom and model.geom_bodyid[c.geom1 + c.geom2 - ground] not in feet:
-                    raise ValueError(f"nonfoot at {i}")
-        if contacts is not None and i >= 0:
-            forces = np.zeros(4)
-            wrench = np.empty(6)
-            for j, c in enumerate(d.contact):
-                if ground in c.geom and c.efc_address >= 0:
-                    mj.mj_contactForce(model, d, j, wrench)
-                    forces[feet.index(model.geom_bodyid[c.geom1 + c.geom2 - ground])] += wrench[0]
-            contacts.append(forces)
+                if (
+                    self.ground in c.geom
+                    and model.geom_bodyid[c.geom1 + c.geom2 - self.ground] not in self.feet
+                ):
+                    raise SimulationFault(f"nonfoot at {i}")
+
+    def loads(self):
+        forces = np.zeros(4)
+        wrench = np.empty(6)
+        for j, c in enumerate(self.data.contact):
+            if self.ground in c.geom and c.efc_address >= 0:
+                mj.mj_contactForce(self.model, self.data, j, wrench)
+                body = self.model.geom_bodyid[c.geom1 + c.geom2 - self.ground]
+                forces[self.feet.index(body)] += wrench[0]
+        return forces
+
+
+def simulate(model, cfg, n, controller, seed=None, *, low_window=None, contacts=None):
+    plant = Plant(model, cfg)
+    d = plant.data
+    if seed is not None:
+        rng = np.random.default_rng(seed)
+        d.qpos[7:] += rng.uniform(-0.01, 0.01, 12)
+        d.qvel[:3] += rng.uniform(-0.03, 0.03, 3)
+        d.qvel[3:6] += rng.uniform(-0.05, 0.05, 3)
+    states, actions = [], []
+    for i in range(n):
+        mj.mj_forward(model, d)
+        states.append((d.qpos.copy(), d.qvel.copy()))
+        target = controller(i, d)
+        actions.append(target)
+        plant.step(target, i, low_window is not None and low_window[0] <= i < low_window[1])
+        if contacts is not None:
+            contacts.append(plant.loads())
     return states, np.array(actions)
 
 

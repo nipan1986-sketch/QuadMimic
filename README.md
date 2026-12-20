@@ -7,6 +7,28 @@ policy that walks, turns, crouches, rises, offers a paw and walks away.
 
 [Full video (MP4)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4) · [Reproduce M3](MULTI_SKILL.md) · [All 56 results](results/multi-skill.csv)
 
+### M4: Drive either robot in MuJoCo
+
+Choose a gait, turn, hold a crouch, request a paw offer or apply a lateral
+push while the simulation is running. The planner builds references online
+for the M3 policies. The video above is the earlier scripted M3 routine.
+
+After [training M3](MULTI_SKILL.md#reproduce), launch either robot:
+
+```sh
+.venv/bin/python -m quadmimic.live --robot ffr_aegis_ultra --visuals
+.venv/bin/python -m quadmimic.live --robot go2 --visuals
+```
+
+**W/F** walk or accelerate, **A/D** turn, **C** crouch, **P** offer a paw,
+**Space** request a stop, **J/K** push, **Q** quit. Commands stay active
+after key release. [Controls, setup and benchmark](LIVE.md).
+
+Both robots passed all 24 [command cases](results/live-commands.csv).
+Straight-line heading correction reduced mean endpoint drift from 13.83 cm
+to 8.66 cm across 32 held-out [push cases](results/live-pushes.csv).
+Both versions passed those 32 cases. These are simulation results only.
+
 ### M3: One policy through the transitions
 
 The **13.88 s** sequence above was held out of training. Each ONNX policy
