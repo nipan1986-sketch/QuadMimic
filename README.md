@@ -1,8 +1,11 @@
 # QuadMimic
 
-**One training pipeline for Aegis, Go2 and point-foot L2.** Each robot learns
+**One training pipeline for Aegis and Go2.** Each robot learns
 its own policy to walk, turn, crouch, rise, offer a paw and walk away.
-L2 requires a user-supplied model.
+
+**Correction:** The earlier 20.952 kg point-foot experiment used a legacy
+XG2 asset, not the wheeled L2. None of its scores establish L2 performance.
+[Inspect the official L2 family in MuJoCo](GENISOM.md) without loading a policy.
 
 [![Aegis and Go2 performing a continuous multi-skill routine in MuJoCo](media/quadmimic-skills.gif)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4)
 
@@ -13,10 +16,10 @@ L2 requires a user-supplied model.
 The [terrain experiment](TERRAIN.md) adds a small learned correction to
 each frozen tracker. Across 12 matched disturbances, the robot-specific
 correction improved Aegis on ridges from 2 to 9 passes. A shared correction
-helped L2 on slopes but hurt Aegis on flat ground. None reliably climbed
+helped legacy XG2 on slopes but hurt Aegis on flat ground. None reliably climbed
 the test stairs. The original controller remains the default.
 
-[Train point-foot L2](TERRAIN.md#point-foot-l2) · [Compare all three profiles](TERRAIN.md#paired-comparison)
+[Compare the three research profiles](TERRAIN.md#paired-comparison)
 
 ### M4: Drive either robot in MuJoCo
 
@@ -144,7 +147,9 @@ tracker and world-model smoke test using SuperMimic. The table above is
 | Profile | Local reference URDF | URDF mass (kg) | Verified in this package |
 | --- | --- | ---: | --- |
 | FFR-Aegis-Ultra | Aegis | 15.186162 | Asset checks, CPU demo, M2 and M3 |
-| Zsibot L2 | XG2, point-foot variant | 20.952104 | Bring your own model; asset checks, M3, M4 and M5 pilot |
+| Legacy XG2 | Point-foot, unverified revision | 20.952104 | Historical simulation only, not SDK L2 |
+| Genisom L2 / L2 Ultra | Wheel-legged | 27.712 / 28.467 | Official asset inspection only |
+| Genisom L2F | Point-foot | 22.277 | Official asset inspection only |
 | Unitree Go2 | go2_description | 16.087000 | Asset checks, CPU demo, M2 and M3 |
 
 ### Reproduce the first check
@@ -160,14 +165,14 @@ ln -s /tmp/quadmimic-zsl-model/zsl-1 assets/source/ffr_aegis_ultra
 python -m quadmimic.asset_gate --robot ffr_aegis_ultra
 ```
 
-Use the symlink only in a fresh clone. For L2 or Go2, supply your own compatible
+Use the symlink only in a fresh clone. For legacy XG2 or Go2, supply your own compatible
 URDF and collision meshes at the locations in `configs/robots/`. Run
 `python -m quadmimic.asset_gate` with all three available. The JSON includes the
 source hash; these are the versions tested:
 
 ```text
 ffr_aegis_ultra 992c91921be1099794554295f731064d108d096a5bb6068a9cdc35eb903e0c76
-l2              b358f0a2b2e166ef4f8f7f5c5dc5cf2f7e98f06ec952c063866341474ff4b8d0
+xg2             b358f0a2b2e166ef4f8f7f5c5dc5cf2f7e98f06ec952c063866341474ff4b8d0
 go2             6a39d3ef547d3165d957e42b6c11d59279814dbb28e7449486213818b6aee7b3
 ```
 

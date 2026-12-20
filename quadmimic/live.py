@@ -166,7 +166,7 @@ def play(lib, delay_ms, visuals=False, residual=None):
         from .film import visuals as mesh_model
         from .sources import ensure_inputs
 
-        if lib.cfg.name != "l2":
+        if lib.cfg.name != "xg2":
             ensure_inputs(True, "visuals.sha256")
         OUT.mkdir(parents=True, exist_ok=True)
         model = mesh_model(lib.cfg, ".02 .55 .45" if lib.cfg.name == ROBOTS[0] else ".1 .37 .85")

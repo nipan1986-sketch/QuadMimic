@@ -45,7 +45,7 @@ class TerrainTests(unittest.TestCase):
     def test_residual_and_joint_names(self):
         for name in PROFILES:
             cfg = load(name)
-            if name == "l2" and not cfg.urdf.is_file():
+            if name == "xg2" and not cfg.urdf.is_file():
                 continue
             model, _ = build(cfg)
             d = mj.MjData(model)

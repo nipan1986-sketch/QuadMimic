@@ -16,7 +16,7 @@ RATE = 50
 SUBSTEPS = 10
 OUT = ROOT / "outputs" / "gait"
 ROBOTS = ("ffr_aegis_ultra", "go2")
-PROFILES = (*ROBOTS, "l2")
+PROFILES = (*ROBOTS, "xg2")
 
 
 def commands(segments):
@@ -221,7 +221,7 @@ if __name__ == "__main__":
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--skills", action="store_true")
     args = parser.parse_args()
-    if args.robot != "l2":
+    if args.robot != "xg2":
         ensure_inputs(args.fetch)
     for robot in [args.robot] if args.robot else ROBOTS:
         generate(robot, args.skills)

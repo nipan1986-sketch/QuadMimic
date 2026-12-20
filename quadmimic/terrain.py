@@ -290,7 +290,7 @@ def evaluate(pool, robots, policies, directory, seeds):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--include-l2", action="store_true")
+    group.add_argument("--include-xg2", action="store_true")
     group.add_argument("--robot", choices=PROFILES)
     parser.add_argument("--per-robot", action="store_true")
     parser.add_argument("--epochs", type=int, default=16)
@@ -304,7 +304,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.epochs < 1:
         parser.error("epochs must be positive")
-    robots = (args.robot,) if args.robot else (PROFILES if args.include_l2 else ROBOTS)
+    robots = (args.robot,) if args.robot else (PROFILES if args.include_xg2 else ROBOTS)
     if args.compare and (args.per_robot or args.robot):
         parser.error("--compare reads the two multi-robot checkpoints")
     directory = DIR / "per_robot" if args.per_robot else DIR

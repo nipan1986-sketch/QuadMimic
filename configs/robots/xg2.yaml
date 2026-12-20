@@ -1,4 +1,4 @@
-display_name: Zsibot L2 (point-foot)
+display_name: Legacy XG2 (point-foot, unverified revision)
 source: {urdf: assets/source/l2/urdf/xg2.urdf, mesh_dir: ../meshes}
 base_link: BASE_LINK
 legs:
