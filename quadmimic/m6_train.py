@@ -209,7 +209,7 @@ def train(args, conns):
                 torch.save(alg.save(), out / "training.pt")
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--branch", choices=BRANCHES, default="shared")
     parser.add_argument("--init", help="Warm start actor only from a checked NumPy export")
@@ -220,7 +220,7 @@ if __name__ == "__main__":
     parser.add_argument("--save-every", type=int, default=12)
     parser.add_argument("--run", default="pilot")
     parser.add_argument("--device", default="cuda:0")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.run or Path(args.run).name != args.run or args.run == "..":
         parser.error("Choose a new run name, not a path")
     count = len(BRANCHES[args.branch])
@@ -236,3 +236,7 @@ if __name__ == "__main__":
         )
     with workers(args.envs, args.seed, args.branch) as conns:
         train(args, conns)
+
+
+if __name__ == "__main__":
+    main()

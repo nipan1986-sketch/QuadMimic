@@ -32,19 +32,24 @@ def entity(domain_randomization, *, cfg, xml, height):
     )
 
 
-def make_spec(name):
+def make_spec(name, *, data=DATA):
     from supermimic.robots.rover import ROVER_SPEC
     cfg = load(name)
-    xml = DATA/name/"model.xml"
+    xml = data/name/"model.xml"
     height = json.loads((xml.parent/"manifest.json").read_text())["initial_height"]
     model = mj.MjModel.from_xml_path(str(xml))
     joints = tuple(model.joint(i).name for i in range(1, model.njnt))
     indices = {cfg.legs[l][k]: (l, k) for l in LEGS for k in range(3)}
     perm = tuple(joints.index(cfg.legs[MIRROR_LEG[l]][k]) for l, k in map(indices.__getitem__, joints))
     mirror = {}
+    prefixes = {cfg.legs[l][0].split("_")[0]: cfg.legs[MIRROR_LEG[l]][0].split("_")[0]
+                for l in LEGS}
     for i in range(1, model.nbody):
         body = model.body(i).name
-        mirror[body] = MIRROR_LEG.get(body[:2], body[:2]) + body[2:]
+        prefix, _, suffix = body.partition("_")
+        mirror[body] = prefixes[prefix]+"_"+suffix if prefix in prefixes else body
+    if name == "l2f":
+        mirror.update(L_STCAM_LINK="R_STCAM_LINK", R_STCAM_LINK="L_STCAM_LINK")
     tracked = (cfg.base_link,) + tuple(
         model.body(model.joint(cfg.legs[l][k]).bodyid[0]).name
         for k in (1, 2) for l in LEGS

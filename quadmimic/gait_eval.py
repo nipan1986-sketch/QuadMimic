@@ -103,10 +103,11 @@ def skill_metrics(model, cfg, q, ref, windows, loads):
     return stats, bool(passed)
 
 
-def evaluate(name, seed=None, skills=False):
+def evaluate(name, seed=None, skills=False, *, candidate=None):
     import onnxruntime as ort
 
-    folder = (OUT.with_name("skills") if skills else OUT) / name
+    references = (OUT.with_name("skills") if skills else OUT) / name
+    folder = candidate if candidate is not None else references
     cfg = load(name)
     model, digest = build(cfg)
     opts = ort.SessionOptions()
@@ -116,7 +117,7 @@ def evaluate(name, seed=None, skills=False):
     for split, key, _ in clips(skills):
         if split != "holdout":
             continue
-        with np.load(folder / split / (key + ".npz")) as f:
+        with np.load(references / split / (key + ".npz")) as f:
             ref = {k: f[k] for k in ("qpos", "qvel", "names")}
             windows = json.loads(str(f["windows"])) if skills else {}
         required = {

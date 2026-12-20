@@ -2,6 +2,7 @@
 from dataclasses import replace
 from hashlib import sha256
 import json
+import os
 import xml.etree.ElementTree as ET
 
 import mujoco as mj
@@ -24,8 +25,13 @@ def export_model(cfg, path):
     # Warp compiles the straight-leg qpos0 before applying the tracking reset.
     # Keep even that temporary pose clear of the floor.
     root.find("worldbody/body").set("pos", "0 0 0.60")
+    # MjSpec serializes floats to six significant digits, losing mass on larger bodies.
+    for body in root.iter("body"):
+        inertial = body.find("inertial")
+        if inertial is not None:
+            inertial.set("mass", repr(float(source.body(body.attrib["name"]).mass[0])))
     for mesh in root.findall("asset/mesh"):
-        mesh.set("file", f"../../../assets/source/{cfg.name}/meshes/{mesh.attrib['file']}")
+        mesh.set("file", os.path.relpath(cfg.mesh_dir / mesh.attrib["file"], path.parent))
     ET.ElementTree(root).write(path, encoding="unicode")
     model = mj.MjModel.from_xml_path(str(path))
     np.testing.assert_allclose(model.body_mass, source.body_mass, atol=1e-5)

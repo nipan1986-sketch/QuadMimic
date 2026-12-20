@@ -11,6 +11,20 @@ XG2 asset, not the wheeled L2. None of its scores establish L2 performance.
 
 [Full video (MP4)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4) · [Reproduce M3](MULTI_SKILL.md) · [All 56 results](results/multi-skill.csv)
 
+### M8: Choose a training backend
+
+[Setup, commands and paired results](BACKENDS.md). Use `python -m quadmimic.train`
+with one of two backends, in the corresponding environment:
+
+- `--backend supermimic`: fit a world model and improve a motion-conditioned
+  M3 tracker through imagined trajectories. Aegis, Go2 and L2F each passed
+  28/28 flat-ground checks before and after the first short run.
+- `--backend ppo`: train a terrain correction with RSL-RL and MuJoCo. Choose
+  `--branch shared`, `point` or `wheel`. L2 Ultra uses this path only.
+
+These are different workloads, not a speed comparison or interchangeable
+checkpoints. The default M3 actors are unchanged.
+
 ### M7: Separate point-foot and wheel experiments
 
 [Two courses, one PPO training loop](M7.md). Point feet reuse SuperMimic's
