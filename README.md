@@ -1,15 +1,22 @@
 # QuadMimic
 
-**One training pipeline for Aegis and Go2.** Each robot learns
+**One tracking pipeline for Aegis, Go2 and L2F.** Each robot learns
 its own policy to walk, turn, crouch, rise, offer a paw and walk away.
 
 **Correction:** The earlier 20.952 kg point-foot experiment used a legacy
 XG2 asset, not the wheeled L2. None of its scores establish L2 performance.
-[Inspect the official L2 family in MuJoCo](GENISOM.md) without loading a policy.
+[Official Genisom models, controls and results](GENISOM.md).
 
 [![Aegis and Go2 performing a continuous multi-skill routine in MuJoCo](media/quadmimic-skills.gif)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4)
 
 [Full video (MP4)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4) · [Reproduce M3](MULTI_SKILL.md) · [All 56 results](results/multi-skill.csv)
+
+### Genisom L2F and L2 Ultra
+
+The official point-foot L2F runs a new ONNX tracker. Wheel-legged L2 Ultra
+uses a separate rolling controller with 12 leg angles and four wheel rates.
+Both support keyboard control and terrain tests in MuJoCo. Neither passed
+the stair benchmark. [Train, drive and render both](GENISOM.md#reproduce).
 
 ### M5: Terrain and robustness training
 
@@ -148,8 +155,8 @@ tracker and world-model smoke test using SuperMimic. The table above is
 | --- | --- | ---: | --- |
 | FFR-Aegis-Ultra | Aegis | 15.186162 | Asset checks, CPU demo, M2 and M3 |
 | Legacy XG2 | Point-foot, unverified revision | 20.952104 | Historical simulation only, not SDK L2 |
-| Genisom L2 / L2 Ultra | Wheel-legged | 27.712 / 28.467 | Official asset inspection only |
-| Genisom L2F | Point-foot | 22.277 | Official asset inspection only |
+| Genisom L2 / L2 Ultra | Wheel-legged | 27.712 / 28.467 | Sport: inspection only; Ultra: rolling control and terrain pilot |
+| Genisom L2F | Point-foot | 22.277 | M3, M4 and terrain pilot |
 | Unitree Go2 | go2_description | 16.087000 | Asset checks, CPU demo, M2 and M3 |
 
 ### Reproduce the first check
@@ -166,8 +173,8 @@ python -m quadmimic.asset_gate --robot ffr_aegis_ultra
 ```
 
 Use the symlink only in a fresh clone. For legacy XG2 or Go2, supply your own compatible
-URDF and collision meshes at the locations in `configs/robots/`. Run
-`python -m quadmimic.asset_gate` with all three available. The JSON includes the
+URDF and collision meshes at the locations in `configs/robots/`. Use
+`--robot` to select one installed profile. The JSON includes the
 source hash; these are the versions tested:
 
 ```text

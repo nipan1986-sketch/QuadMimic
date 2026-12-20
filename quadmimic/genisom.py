@@ -20,7 +20,7 @@ MODELS = {
 LEGS = ("FBL", "FAR", "RBL", "RAR")
 
 
-def build(robot, fetch=False, visuals=False):
+def build(robot, fetch=False, visuals=False, *, terrain=None):
     folder, expected_mass, wheels = MODELS[robot]
     ensure_inputs(fetch, "genisom.sha256", profile=folder)
     path = ROOT / "assets/source" / folder / "urdf" / (folder + ".urdf")
@@ -48,6 +48,8 @@ def build(robot, fetch=False, visuals=False):
         rgba=[0.30, 0.36, 0.43, 1],
         group=2,
     )
+    if terrain is not None:
+        terrain.add_to(spec)
     m = spec.compile()
     m.opt.timestep = 0.002
     names = [m.joint(i).name for i in range(1, m.njnt)]
@@ -98,14 +100,7 @@ def stance(m):
     return d
 
 
-def render(robot, m, d):
-    from PIL import Image
-
-    camera = mj.MjvCamera()
-    camera.lookat[:] = [0.035, 0, d.qpos[2] * 0.6]
-    camera.distance, camera.azimuth, camera.elevation = 1.38, 223, -18
-    option = mj.MjvOption()
-    option.geomgroup[0] = 0
+def style(m):
     m.vis.headlight.ambient[:] = 0.55
     m.vis.headlight.diffuse[:] = 0.8
     m.vis.headlight.specular[:] = 0.15
@@ -115,6 +110,29 @@ def render(robot, m, d):
             m.geom_rgba[i, :3] = [0.16, 0.18, 0.20]
         else:
             m.geom_rgba[i, :3] = [0.85, 0.84, 0.8]
+
+
+def display_model(robot, physics, terrain=None):
+    """Visual-only copy for playback; never step it or feed it to the controller."""
+    m, _ = build(robot, visuals=True, terrain=terrain)
+    if [m.joint(i).name for i in range(m.njnt)] != [
+        physics.joint(i).name for i in range(physics.njnt)
+    ]:
+        raise ValueError("Viewer and physics joint orders differ")
+    style(m)
+    m.geom_rgba[(m.geom_group == 0) & (m.geom_bodyid != 0), 3] = 0
+    return m
+
+
+def render(robot, m, d):
+    from PIL import Image
+
+    camera = mj.MjvCamera()
+    camera.lookat[:] = [0.035, 0, d.qpos[2] * 0.6]
+    camera.distance, camera.azimuth, camera.elevation = 1.38, 223, -18
+    option = mj.MjvOption()
+    option.geomgroup[0] = 0
+    style(m)
     m.vis.global_.offwidth = 960
     m.vis.global_.offheight = 720
     with mj.Renderer(m, height=720, width=960) as renderer:

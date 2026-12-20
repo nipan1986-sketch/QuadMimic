@@ -192,6 +192,15 @@ def episode(task):
 
 
 def train(pool, robots, epochs, seed):
+    def sample(rng, step, j):
+        robot = robots[(step + j) % len(robots)]
+        kind, size = TRAIN[int(rng.choice(len(TRAIN), p=[0.1, 0.2, 0.2, 0.25, 0.25]))]
+        return robot, kind, size, int(rng.integers(1, 900000))
+
+    return {"robots": robots, **optimize(pool, epochs, seed, sample, episode)}
+
+
+def optimize(pool, epochs, seed, sample, rollout):
     # Antithetic parameter-space REINFORCE: each +/- pair sees identical disturbances.
     rng = np.random.default_rng(seed)
     mean = np.zeros(6)
@@ -201,11 +210,9 @@ def train(pool, robots, epochs, seed):
         tasks = []
         noise = rng.normal(size=(8, len(mean)))
         for j, eps in enumerate(noise):
-            robot = robots[(step + j) % len(robots)]
-            kind, size = TRAIN[int(rng.choice(len(TRAIN), p=[0.1, 0.2, 0.2, 0.25, 0.25]))]
-            trial = int(rng.integers(1, 900000))
-            tasks.extend((robot, kind, size, trial, mean + sign * sigma * eps) for sign in (1, -1))
-        scores = list(pool.map(episode, tasks))
+            case = sample(rng, step, j)
+            tasks.extend((*case, mean + sign * sigma * eps) for sign in (1, -1))
+        scores = list(pool.map(rollout, tasks))
         returns = np.array([s["reward"] for s in scores]).reshape(-1, 2)
         gradient = (returns[:, 0] - returns[:, 1]) @ noise / (2 * sigma * len(noise))
         mean = np.clip(mean + 0.16 * gradient / max(0.25, np.linalg.norm(gradient)), -1.5, 1.5)
@@ -213,7 +220,7 @@ def train(pool, robots, epochs, seed):
             {"epoch": step + 1, "mean_return": float(returns.mean()), "weights": mean.tolist()}
         )
         print(step + 1, round(returns.mean(), 3), mean.round(3), flush=True)
-    return {"robots": robots, "seed": seed, "history": trace, "weights": mean.tolist()}
+    return {"seed": seed, "history": trace, "weights": mean.tolist()}
 
 
 def select(pool, robot, policy):
@@ -249,7 +256,7 @@ def fit(pool, robots, args):
 
 
 def weights_for(policy, robot):
-    if robot not in policy["robots"]:
+    if robot not in policy.get("robots", []):
         raise ValueError(f"No residual for {robot}")
     profile = policy["policies"][robot] if "policies" in policy else policy
     return profile["weights"] if "weights" in profile else profile["history"][-1]["weights"]

@@ -13,6 +13,9 @@ from .catalog import LEGS, load, robot_names
 
 
 def import_urdf(cfg):
+    if cfg.name == "l2f":
+        from .sources import ensure_inputs
+        ensure_inputs(False, "genisom.sha256", profile="genisom_l2")
     raw = cfg.urdf.read_bytes()
     root = ET.fromstring(raw)
     urdf_mass = sum(float(m.attrib["value"]) for m in root.findall("link/inertial/mass"))
@@ -26,7 +29,9 @@ def import_urdf(cfg):
     joint = ET.SubElement(root, "joint", name="floating_base", type="floating")
     ET.SubElement(joint, "parent", link="world")
     ET.SubElement(joint, "child", link=cfg.base_link)
-    compiler = ET.SubElement(ET.SubElement(root, "mujoco"), "compiler")
+    compiler = root.find("mujoco/compiler")
+    if compiler is None:
+        compiler = ET.SubElement(ET.SubElement(root, "mujoco"), "compiler")
     compiler.set("inertiafromgeom", "false")
     compiler.set("fusestatic", "false")
     assets = {}

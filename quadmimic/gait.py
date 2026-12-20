@@ -16,7 +16,7 @@ RATE = 50
 SUBSTEPS = 10
 OUT = ROOT / "outputs" / "gait"
 ROBOTS = ("ffr_aegis_ultra", "go2")
-PROFILES = (*ROBOTS, "xg2")
+PROFILES = (*ROBOTS, "xg2", "l2f")
 
 
 def commands(segments):
@@ -28,6 +28,8 @@ def commands(segments):
 
 
 def targets(model, cfg, command, frequency=2.0, lift=0.075, bias=-0.028, lead=-0.045):
+    stride = cfg.notes.get("stride_scale", 1.0)
+
     def goals(home):
         for i, (vx, yaw) in enumerate(command):
             phase = (i * frequency / RATE + np.array([0, 0.5, 0.5, 0])) % 1.0
@@ -35,7 +37,7 @@ def targets(model, cfg, command, frequency=2.0, lift=0.075, bias=-0.028, lead=-0
             sweep = np.cos(phase * 2 * np.pi) / (4 * frequency)
             ramp = min(1.0, i / 20, (len(command) - 1 - i) / 20)
             goal = home.copy()
-            goal[:, 0] += ramp * ((vx - yaw * home[:, 1]) * sweep + bias)
+            goal[:, 0] += ramp * ((stride * vx - yaw * home[:, 1]) * sweep + bias)
             goal[:, 1] += ramp * yaw * home[:, 0] * sweep
             goal[:, 2] += ramp * lift * swing
             yield goal
@@ -69,7 +71,7 @@ class Plant:
             mj.mj_forward(model, self.data)
             self.step(self.home, i)
 
-    def step(self, target, i, crouching=False):
+    def step(self, target, i, crouching=False, *, damping=3.0):
         model, d = self.model, self.data
         if (
             not np.isfinite(target).all()
@@ -81,7 +83,7 @@ class Plant:
             self.pending.append(target)
             self.applied = self.pending.popleft()
             d.qfrc_applied[6:] = np.clip(
-                80 * (self.applied - d.qpos[7:]) - 3 * d.qvel[6:], -self.effort, self.effort
+                80 * (self.applied - d.qpos[7:]) - damping * d.qvel[6:], -self.effort, self.effort
             )
             mj.mj_step(model, d)
             if (
@@ -211,7 +213,14 @@ def generate(robot, skills=False):
         )
         print(robot, name, path_of(np.stack([s[0] for s in states]))[-1].round(3), flush=True)
     (folder / "manifest.json").write_text(
-        json.dumps({"urdf": digest, "records": records}, indent=2)
+        json.dumps(
+            {
+                "urdf": digest,
+                "stride_scale": cfg.notes.get("stride_scale", 1.0),
+                "records": records,
+            },
+            indent=2,
+        )
     )
 
 
@@ -221,7 +230,9 @@ if __name__ == "__main__":
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--skills", action="store_true")
     args = parser.parse_args()
-    if args.robot != "xg2":
+    if args.robot == "l2f":
+        ensure_inputs(args.fetch, "genisom.sha256", profile="genisom_l2")
+    elif args.robot != "xg2":
         ensure_inputs(args.fetch)
     for robot in [args.robot] if args.robot else ROBOTS:
         generate(robot, args.skills)

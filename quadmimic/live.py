@@ -149,27 +149,43 @@ class Session:
         if self.residual is not None:
             target = self.residual(target, d, float(self.plan.weights.sum()))
         d.xfrc_applied[1, 1] = push_n
-        self.plant.step(target, self.tick, self.label in ("down", "low", "rise"))
+        # Dampen L2F body oscillation only after the planner has finished braking.
+        damping = 6.0 if self.label == "stand" and self.plan.lib.cfg.name == "l2f" else 3.0
+        self.plant.step(target, self.tick, self.label in ("down", "low", "rise"), damping=damping)
         self.tick += 1
         return target
 
 
 def play(lib, delay_ms, visuals=False, residual=None):
-    import glfw
-
     session = Session(lib, delay_ms, residual=residual)
-    queue = SimpleQueue()
-    force, end = 0.0, 0
-    print(HELP, flush=True)
     model = lib.model
-    if visuals:
+    if visuals and lib.cfg.name == "l2f":
+        from .genisom import display_model
+
+        model = display_model("l2f", lib.model, lib.terrain)
+    elif visuals:
         from .film import visuals as mesh_model
         from .sources import ensure_inputs
 
-        if lib.cfg.name != "xg2":
+        if lib.cfg.name not in ("xg2", "l2f"):
             ensure_inputs(True, "visuals.sha256")
         OUT.mkdir(parents=True, exist_ok=True)
         model = mesh_model(lib.cfg, ".02 .55 .45" if lib.cfg.name == ROBOTS[0] else ".1 .37 .85")
+
+    def advance(push):
+        session.step(push)
+        return session.plant.data, session.label
+
+    drive(model, lib.cfg.display_name, delay_ms, KEYS, HELP, session.plan.command, advance)
+
+
+def drive(model, name, delay_ms, keys, help_text, command, advance):
+    import glfw
+
+    queue = SimpleQueue()
+    force, end, tick = 0.0, 0, 0
+    request = phase = "stand"
+    print(help_text, flush=True)
     display = mj.MjData(model)
     cam = mj.MjvCamera()
     cam.distance, cam.azimuth, cam.elevation = 1.65, -123, -20
@@ -180,7 +196,7 @@ def play(lib, delay_ms, visuals=False, residual=None):
     window = None
     ctx = None
     try:
-        window = glfw.create_window(1080, 720, "QuadMimic | " + lib.cfg.display_name, None, None)
+        window = glfw.create_window(1080, 720, "QuadMimic | " + name, None, None)
         if not window:
             raise RuntimeError("Failed to create OpenGL window")
         glfw.make_context_current(window)
@@ -199,17 +215,18 @@ def play(lib, delay_ms, visuals=False, residual=None):
                 key = queue.get()
                 if key == "Q":
                     return
-                if key in KEYS:
-                    session.plan.command(KEYS[key])
-                    print("Request:", session.plan.request, flush=True)
+                if key in keys:
+                    request = keys[key]
+                    command(request)
+                    print("Request:", request, flush=True)
                 elif key in ("J", "K"):
-                    force, end = (30 if key == "J" else -30), session.tick + 5
-            previous = session.label
-            push = force if session.tick < end else 0.0
-            session.step(push)
-            if previous != session.label:
-                print("Phase:", session.label, flush=True)
-            data = session.plant.data
+                    force, end = (30 if key == "J" else -30), tick + 5
+            previous = phase
+            push = force if tick < end else 0.0
+            data, phase = advance(push)
+            tick += 1
+            if previous != phase:
+                print("Phase:", phase, flush=True)
             display.qpos[:] = data.qpos
             mj.mj_forward(model, display)
             cam.lookat[:] = display.qpos[:3]
@@ -217,8 +234,8 @@ def play(lib, delay_ms, visuals=False, residual=None):
             mj.mjv_updateScene(model, display, opt, None, cam, mj.mjtCatBit.mjCAT_ALL, scene)
             mj.mjr_render(rect, scene, ctx)
             status = (
-                f"{lib.cfg.display_name}   /   SIM   {session.tick / RATE:.2f} s\n"
-                f"Request: {session.plan.request}   Phase: {session.label}\n"
+                f"{name}   /   SIM   {tick / RATE:.2f} s\n"
+                f"Request: {request}   Phase: {phase}\n"
                 f"Height: {data.qpos[2]:.2f} m   Delay: {delay_ms} ms   Push: {push:+.0f} N"
             )
             mj.mjr_overlay(
@@ -236,8 +253,10 @@ def play(lib, delay_ms, visuals=False, residual=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__, epilog=HELP)
-    parser.add_argument("--robot", choices=PROFILES, default=ROBOTS[0])
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog=HELP + "; Ultra: S reverse, no C/P"
+    )
+    parser.add_argument("--robot", choices=(*PROFILES, "l2_ultra"), default=ROBOTS[0])
     parser.add_argument("--delay-ms", type=int, default=0)
     parser.add_argument(
         "--visuals", action="store_true", help="Use optional M3 meshes; fetch missing visuals"
@@ -247,11 +266,19 @@ if __name__ == "__main__":
     args = parser.parse_args()
     terrain = residual = None
     if args.terrain != "flat":
-        if args.visuals:
+        if args.visuals and args.robot not in ("l2f", "l2_ultra"):
             parser.error("Terrain playback requires collision geometry; omit --visuals")
         from .terrain import Terrain
 
         terrain = Terrain(args.terrain, {"slope": 7, "rough": 0.032, "stairs": 0.045}[args.terrain])
+    if args.robot == "l2_ultra":
+        from .wheel import play_wheel
+
+        try:
+            play_wheel(terrain, args.delay_ms, args.visuals, args.residual)
+        except SimulationFault as fault:
+            raise SystemExit(str(fault)) from fault
+        raise SystemExit(0)
     lib = Library(args.robot, terrain)
     if args.residual:
         from .terrain import Residual, weights_for
