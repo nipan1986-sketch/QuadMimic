@@ -7,5 +7,6 @@
 *.pt
 *.npz
 .venv/
+.m6-venv/
 __pycache__/
 .pytest_cache/

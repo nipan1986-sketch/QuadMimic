@@ -11,6 +11,17 @@ XG2 asset, not the wheeled L2. None of its scores establish L2 performance.
 
 [Full video (MP4)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4) · [Reproduce M3](MULTI_SKILL.md) · [All 56 results](results/multi-skill.csv)
 
+### M6: Shared terrain PPO for feet and wheels
+
+[Train, evaluate and replay all four robots](M6.md). One network corrects
+three frozen point-foot trackers and one rolling controller. In matched
+MuJoCo trials, the 120-update run lifted 7-degree uphill passes from 0/12
+to 12/12 on Aegis and from 2/12 to 10/12 on L2F. Flat L2F lost one pass.
+Wheel-legged L2 Ultra remained at 12/12 on that incline, but stopped
+successfully in only 3/12 trials on a separate 10-degree incline.
+**Stairs are not solved.** M6 uses simulator terrain and state, and is not
+enabled in the default controllers.
+
 ### Genisom L2F and L2 Ultra
 
 The official point-foot L2F runs a new ONNX tracker. Wheel-legged L2 Ultra

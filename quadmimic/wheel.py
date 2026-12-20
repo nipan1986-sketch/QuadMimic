@@ -50,7 +50,7 @@ class Chassis:
 
 
 class Rolling:
-    def __init__(self, lib, weights=None, delay_ms=0):
+    def __init__(self, lib, weights=None, delay_ms=0, *, residual=None):
         if delay_ms < 0 or delay_ms % 2:
             raise ValueError("Expected a nonnegative multiple of 2 ms")
         self.lib = lib
@@ -64,6 +64,7 @@ class Rolling:
         self.goal = np.zeros(2)
         self.error = 0.0
         self.park = None
+        self.residual = residual
         self.pending = deque([np.r_[lib.home[lib.pos], np.zeros(4)]] * (delay_ms // 2))
         for _ in range(25):
             self.step()
@@ -93,6 +94,8 @@ class Rolling:
         m = lib.model
         mj.mj_forward(m, d)
         cmd = self.action()
+        if self.residual is not None:
+            cmd = self.residual(cmd, d, min(1., abs(self.cmd[0]) / .3))
         if (
             not np.isfinite(cmd).all()
             or np.any(cmd[:12] < lib.limits[:, 0])
