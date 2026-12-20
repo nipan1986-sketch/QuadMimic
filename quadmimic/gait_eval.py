@@ -11,7 +11,7 @@ import numpy as np
 
 from .catalog import LEGS, load
 from .features import HOME, SCALE, flatten, goals, observation
-from .gait import OUT, RATE, ROBOTS, path_of, simulate
+from .gait import OUT, PROFILES, RATE, ROBOTS, path_of, simulate
 from .pd_baseline import build
 from .skills import clips
 
@@ -190,9 +190,10 @@ def evaluate(name, seed=None, skills=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--skills", action="store_true")
+    parser.add_argument("--robot", choices=PROFILES)
     args = parser.parse_args()
     results = []
-    for robot in ROBOTS:
+    for robot in [args.robot] if args.robot else ROBOTS:
         for seed in (None, 1, 2, 3):
             report = evaluate(robot, seed, args.skills)
             for clip, record in report["clips"].items():
@@ -209,6 +210,8 @@ if __name__ == "__main__":
                     )
                 )
     output = OUT.with_name("skills") if args.skills else OUT
+    if args.robot:
+        output = output / args.robot
     with (output / "scores.csv").open("w", newline="") as file:
         fields = list(dict.fromkeys(k for row in results for k in row))
         writer = csv.DictWriter(file, fieldnames=fields, lineterminator="\n")

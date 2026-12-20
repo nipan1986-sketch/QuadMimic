@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 from .catalog import ROOT
+from .gait import PROFILES
 
 
 def main():
@@ -15,7 +16,13 @@ def main():
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--video", action="store_true")
     parser.add_argument("--skills", action="store_true")
+    parser.add_argument("--robot", choices=PROFILES)
     args = parser.parse_args()
+    if args.robot and args.video:
+        parser.error("The paired video requires both public profiles; omit --robot")
+    mode = ["--skills"] if args.skills else []
+    if args.robot:
+        mode.extend(["--robot", args.robot])
     fetch = ["--fetch"] if args.fetch else []
     stages = [
         (sys.executable, "gait", fetch),
@@ -25,7 +32,6 @@ def main():
     if args.video:
         stages.append((sys.executable, "film", fetch))
     for python, module, flags in stages:
-        mode = ["--skills"] if args.skills else []
         subprocess.run([python, "-m", "quadmimic." + module, *flags, *mode], cwd=ROOT, check=True)
 
 

@@ -8,7 +8,7 @@ from itertools import product
 
 import numpy as np
 
-from .gait import OUT, RATE, ROBOTS, SimulationFault, path_of
+from .gait import OUT, PROFILES, RATE, ROBOTS, SimulationFault, path_of
 from .live import Library, Session
 
 DIR = OUT.with_name("live")
@@ -151,16 +151,19 @@ def save(name, results):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--robot", choices=PROFILES)
     args = parser.parse_args()
+    robots = (args.robot,) if args.robot else ROBOTS
+    prefix = args.robot + "-" if args.robot else ""
     DIR.mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        trials = list(pool.map(commands, product(ROBOTS, (0, 10, 20, 30), (0, 7, 14))))
-        save("commands", trials)
-        grid = list(product(ROBOTS, (0, 10, 20, 30), (False, True), (False,)))
-        grid.extend(product(ROBOTS, (16, 26), (False, True), (True,)))
+        trials = list(pool.map(commands, product(robots, (0, 10, 20, 30), (0, 7, 14))))
+        save(prefix + "commands", trials)
+        grid = list(product(robots, (0, 10, 20, 30), (False, True), (False,)))
+        grid.extend(product(robots, (16, 26), (False, True), (True,)))
         pushes = [r for batch in pool.map(push_batch, grid) for r in batch]
-        save("pushes", pushes)
+        save(prefix + "pushes", pushes)
     if not all(r["passed"] for r in trials):
-        raise SystemExit("Command gate failed; see commands.csv")
+        raise SystemExit(f"Command gate failed; see {prefix}commands.csv")
     if not all(r["passed"] for r in pushes if r["stabilize"]):
-        raise SystemExit("Push gate failed; see pushes.csv")
+        raise SystemExit(f"Push gate failed; see {prefix}pushes.csv")

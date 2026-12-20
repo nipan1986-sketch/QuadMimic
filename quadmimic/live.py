@@ -11,7 +11,7 @@ import numpy as np
 
 from .catalog import load
 from .features import goals
-from .gait import OUT, RATE, ROBOTS, Plant, SimulationFault
+from .gait import OUT, PROFILES, RATE, ROBOTS, Plant, SimulationFault
 from .gait_eval import tracker
 from .pd_baseline import build
 
@@ -30,11 +30,12 @@ HELP = "W walk | F faster | A/D left/right arc | C crouch | P offer paw | Space/
 
 
 class Library:
-    def __init__(self, name):
+    def __init__(self, name, terrain=None):
         import onnxruntime as ort
 
         self.cfg = load(name)
-        self.model, digest = build(self.cfg)
+        self.terrain = terrain
+        self.model, digest = build(self.cfg, terrain=terrain)
         directory = OUT.with_name("skills") / name
         if json.loads((directory / "manifest.json").read_text())["urdf"] != digest:
             raise ValueError("M3 reference model changed")
@@ -117,8 +118,9 @@ class Planner:
 
 
 class Session:
-    def __init__(self, library, delay_ms=0, stabilize=True):
-        self.plant = Plant(library.model, library.cfg, delay_ms)
+    def __init__(self, library, delay_ms=0, stabilize=True, residual=None):
+        self.plant = Plant(library.model, library.cfg, delay_ms, library.terrain)
+        self.residual = residual
         self.plan = Planner(library)
         self.track = tracker(library.net)
         self.tick = 0
@@ -144,16 +146,18 @@ class Session:
         settled = np.linalg.norm(d.qvel[:6]) < 0.16 and np.all(self.plant.loads() > 1.0)
         goal, self.label = self.plan.preview(settled)
         target = self.track(d, goal)
+        if self.residual is not None:
+            target = self.residual(target, d, float(self.plan.weights.sum()))
         d.xfrc_applied[1, 1] = push_n
         self.plant.step(target, self.tick, self.label in ("down", "low", "rise"))
         self.tick += 1
         return target
 
 
-def play(lib, delay_ms, visuals=False):
+def play(lib, delay_ms, visuals=False, residual=None):
     import glfw
 
-    session = Session(lib, delay_ms)
+    session = Session(lib, delay_ms, residual=residual)
     queue = SimpleQueue()
     force, end = 0.0, 0
     print(HELP, flush=True)
@@ -162,7 +166,8 @@ def play(lib, delay_ms, visuals=False):
         from .film import visuals as mesh_model
         from .sources import ensure_inputs
 
-        ensure_inputs(True, "visuals.sha256")
+        if lib.cfg.name != "l2":
+            ensure_inputs(True, "visuals.sha256")
         OUT.mkdir(parents=True, exist_ok=True)
         model = mesh_model(lib.cfg, ".02 .55 .45" if lib.cfg.name == ROBOTS[0] else ".1 .37 .85")
     display = mj.MjData(model)
@@ -232,13 +237,28 @@ def play(lib, delay_ms, visuals=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, epilog=HELP)
-    parser.add_argument("--robot", choices=ROBOTS, default=ROBOTS[0])
+    parser.add_argument("--robot", choices=PROFILES, default=ROBOTS[0])
     parser.add_argument("--delay-ms", type=int, default=0)
     parser.add_argument(
         "--visuals", action="store_true", help="Use optional M3 meshes; fetch missing visuals"
     )
+    parser.add_argument("--terrain", choices=("flat", "slope", "rough", "stairs"), default="flat")
+    parser.add_argument("--residual", type=argparse.FileType("r"), help="Optional M5 policy.json")
     args = parser.parse_args()
+    terrain = residual = None
+    if args.terrain != "flat":
+        if args.visuals:
+            parser.error("Terrain playback requires collision geometry; omit --visuals")
+        from .terrain import Terrain
+
+        terrain = Terrain(args.terrain, {"slope": 7, "rough": 0.032, "stairs": 0.045}[args.terrain])
+    lib = Library(args.robot, terrain)
+    if args.residual:
+        from .terrain import Residual, weights_for
+
+        with args.residual as file:
+            residual = Residual(lib.cfg, lib.model, weights_for(json.load(file), args.robot))
     try:
-        play(Library(args.robot), args.delay_ms, args.visuals)
+        play(lib, args.delay_ms, args.visuals, residual)
     except SimulationFault as fault:
         raise SystemExit(str(fault)) from fault

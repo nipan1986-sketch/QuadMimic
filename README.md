@@ -1,11 +1,22 @@
 # QuadMimic
 
-**One training pipeline, two quadrupeds.** Aegis and Go2 each learn a single
-policy that walks, turns, crouches, rises, offers a paw and walks away.
+**One training pipeline for Aegis, Go2 and point-foot L2.** Each robot learns
+its own policy to walk, turn, crouch, rise, offer a paw and walk away.
+L2 requires a user-supplied model.
 
 [![Aegis and Go2 performing a continuous multi-skill routine in MuJoCo](media/quadmimic-skills.gif)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4)
 
 [Full video (MP4)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4) · [Reproduce M3](MULTI_SKILL.md) · [All 56 results](results/multi-skill.csv)
+
+### M5: Terrain and robustness training
+
+The [terrain experiment](TERRAIN.md) adds a small learned correction to
+each frozen tracker. Across 12 matched disturbances, the robot-specific
+correction improved Aegis on ridges from 2 to 9 passes. A shared correction
+helped L2 on slopes but hurt Aegis on flat ground. None reliably climbed
+the test stairs. The original controller remains the default.
+
+[Train point-foot L2](TERRAIN.md#point-foot-l2) · [Compare all three profiles](TERRAIN.md#paired-comparison)
 
 ### M4: Drive either robot in MuJoCo
 
@@ -133,7 +144,7 @@ tracker and world-model smoke test using SuperMimic. The table above is
 | Profile | Local reference URDF | URDF mass (kg) | Verified in this package |
 | --- | --- | ---: | --- |
 | FFR-Aegis-Ultra | Aegis | 15.186162 | Asset checks, CPU demo, M2 and M3 |
-| Zsibot L2 | XG2, point-foot variant | 20.952104 | Bring your own model; asset checks only |
+| Zsibot L2 | XG2, point-foot variant | 20.952104 | Bring your own model; asset checks, M3, M4 and M5 pilot |
 | Unitree Go2 | go2_description | 16.087000 | Asset checks, CPU demo, M2 and M3 |
 
 ### Reproduce the first check

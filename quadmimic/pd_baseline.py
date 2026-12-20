@@ -28,11 +28,13 @@ def robot_spec(cfg, raw=False):
     return spec, source, digest
 
 
-def build(cfg, raw=False):
+def build(cfg, raw=False, *, terrain=None):
     spec, source, digest = robot_spec(cfg, raw)
     capsule = cfg.notes.get("thigh_capsule") if not raw else None
     spec.worldbody.add_geom(name="ground", type=mj.mjtGeom.mjGEOM_PLANE,
                             size=[2, 2, 0.1])
+    if terrain is not None:
+        terrain.add_to(spec)
     model = spec.compile()
     model.opt.timestep = 0.002
     if capsule:

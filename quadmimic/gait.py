@@ -16,6 +16,7 @@ RATE = 50
 SUBSTEPS = 10
 OUT = ROOT / "outputs" / "gait"
 ROBOTS = ("ffr_aegis_ultra", "go2")
+PROFILES = (*ROBOTS, "l2")
 
 
 def commands(segments):
@@ -51,13 +52,14 @@ class SimulationFault(ValueError):
 class Plant:
     """Shared 500 Hz plant. Delay applies to targets, not measured PD feedback."""
 
-    def __init__(self, model, cfg, delay_ms=0):
+    def __init__(self, model, cfg, delay_ms=0, terrain=None):
         if delay_ms < 0 or delay_ms % 2:
             raise ValueError("Delay must be a non-negative multiple of 2 ms")
         self.model = model
         self.data = mj.MjData(model)
         self.feet = [model.body(cfg.legs[l][3]).id for l in LEGS]
-        self.ground = model.geom("ground").id
+        self.terrain = terrain
+        self.surface_count = int(model.body_geomnum[0])
         self.home = np.tile(cfg.home, 4)
         self.effort = np.tile(cfg.effort, 4)
         self.data.qpos[7:] = self.home
@@ -84,14 +86,16 @@ class Plant:
             mj.mj_step(model, d)
             if (
                 not np.isfinite(d.qpos).all()
-                or d.qpos[2] < (0.09 if crouching else 0.19)
+                or d.qpos[2]
+                < (0.09 if crouching else 0.19)
+                + (self.terrain.height(d.qpos[0]) if self.terrain else 0.0)
                 or d.xmat[1, 8] < np.cos(0.65)
             ):
                 raise SimulationFault(f"fall at {i}")
             for c in d.contact:
                 if (
-                    self.ground in c.geom
-                    and model.geom_bodyid[c.geom1 + c.geom2 - self.ground] not in self.feet
+                    min(c.geom1, c.geom2) < self.surface_count
+                    and model.geom_bodyid[max(c.geom1, c.geom2)] not in self.feet
                 ):
                     raise SimulationFault(f"nonfoot at {i}")
 
@@ -99,9 +103,11 @@ class Plant:
         forces = np.zeros(4)
         wrench = np.empty(6)
         for j, c in enumerate(self.data.contact):
-            if self.ground in c.geom and c.efc_address >= 0:
+            if min(c.geom1, c.geom2) < self.surface_count and c.efc_address >= 0:
                 mj.mj_contactForce(self.model, self.data, j, wrench)
-                body = self.model.geom_bodyid[c.geom1 + c.geom2 - self.ground]
+                body = self.model.geom_bodyid[max(c.geom1, c.geom2)]
+                if body not in self.feet:
+                    raise SimulationFault("nonfoot at load sampling")
                 forces[self.feet.index(body)] += wrench[0]
         return forces
 
@@ -211,10 +217,11 @@ def generate(robot, skills=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--robot", choices=ROBOTS)
+    parser.add_argument("--robot", choices=PROFILES)
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--skills", action="store_true")
     args = parser.parse_args()
-    ensure_inputs(args.fetch)
+    if args.robot != "l2":
+        ensure_inputs(args.fetch)
     for robot in [args.robot] if args.robot else ROBOTS:
         generate(robot, args.skills)
