@@ -11,6 +11,13 @@ XG2 asset, not the wheeled L2. None of its scores establish L2 performance.
 
 [Full video (MP4)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4) · [Reproduce M3](MULTI_SKILL.md) · [All 56 results](results/multi-skill.csv)
 
+### M7: Separate point-foot and wheel experiments
+
+[Two courses, one PPO training loop](M7.md). Point feet reuse SuperMimic's
+network architecture with supervised tracking, not its world-model trainer.
+Wheels use a rolling controller. Neither of the first two specialist
+residuals beat the shared M6 parent overall. The original defaults remain.
+
 ### M6: Shared terrain PPO for feet and wheels
 
 [Train, evaluate and replay all four robots](M6.md). One network corrects

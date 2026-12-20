@@ -4,19 +4,53 @@ import argparse
 import json
 import multiprocessing as mp
 from contextlib import contextmanager
+from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 
 import numpy as np
 
-from .m6 import ACT, DIR, PROFILES, TRAIN, Episode
+from .m6 import ACT, BRANCHES, DIR, PROFILES, TRAIN, Episode
+from .m6_eval import Actor
+
+# Hold out the 45/65 mm stair and 7/10/12 degree evaluation geometries.
+COURSES = {
+    "shared": (TRAIN, [0.2, 0.2, 0.2, 0.15, 0.15, 0.1]),
+    "point": (
+        TRAIN[:3] + (("stairs", 0.025), ("stairs", 0.035), ("stairs", 0.04), ("stairs", 0.05)),
+        [0.15, 0.1, 0.1, 0.1, 0.15, 0.25, 0.15],
+    ),
+    "wheel": (
+        TRAIN[:3]
+        + (("slope", 8), ("slope", 9), ("slope", 11), ("stairs", 0.025), ("stairs", 0.035)),
+        [0.1, 0.1, 0.1, 0.1, 0.2, 0.2, 0.1, 0.1],
+    ),
+}
 
 
-def worker(conn, robot, seed):
+def shaping(ep, branch):
+    """Training only. Leave terminal faults and evaluation unchanged."""
+    if branch == "point" and ep.tick <= 175 and ep.terrain.kind == "stairs":
+        # Penalize low feet immediately before an upward edge, not during level stance.
+        cost = 0.0
+        for x, _, z in ep.data.xpos[ep.adapter.feet]:
+            ahead = ep.terrain.height(x + 0.055)
+            if ahead > ep.terrain.height(x):
+                cost += np.clip((ahead + 0.035 - z) * 10, 0, 1)
+        return -0.15 * cost
+    if branch == "wheel" and ep.tick > 175:
+        # Suppress residual translation and spinning axles as the drive request fades.
+        rate = ep.data.qvel[ep.adapter.vel[12:]]
+        return -min(1.0, 1.5 * np.linalg.norm(ep.data.qvel[:2]) + 0.025 * np.mean(abs(rate)))
+    return 0.0
+
+
+def worker(conn, robot, seed, branch):
     rng = np.random.default_rng(seed)
 
     def reset():
-        k, z = TRAIN[rng.choice(len(TRAIN), p=[0.2, 0.2, 0.2, 0.15, 0.15, 0.10])]
+        courses, probs = COURSES[branch]
+        k, z = courses[rng.choice(len(courses), p=probs)]
         return Episode(robot, k, z, int(rng.integers(1, 800000)))
 
     ep = reset()
@@ -26,6 +60,8 @@ def worker(conn, robot, seed):
         if a is None:
             return
         reward, done = ep.step(a)
+        if not done:
+            reward += shaping(ep, branch)
         passed = ep.passed
         if done:
             ep = reset()
@@ -33,7 +69,8 @@ def worker(conn, robot, seed):
 
 
 @contextmanager
-def workers(n, seed):
+def workers(n, seed, branch):
+    profiles = BRANCHES[branch]
     ctx = mp.get_context("spawn")
     conns = []
     jobs = []
@@ -41,7 +78,9 @@ def workers(n, seed):
         for i in range(n):
             parent, child = ctx.Pipe()
             proc = ctx.Process(
-                target=worker, args=(child, PROFILES[i % len(PROFILES)], seed + i), daemon=True
+                target=worker,
+                args=(child, profiles[i % len(profiles)], seed + i, branch),
+                daemon=True,
             )
             proc.start()
             child.close()
@@ -84,7 +123,7 @@ def train(args, conns):
     groups = {"actor": ["state"], "critic": ["state"]}
     dist = {
         "class_name": "rsl_rl.modules:GaussianDistribution",
-        "init_std": 0.38,
+        "init_std": 0.20 if args.init else 0.38,
         "std_range": (0.10, 0.6),
     }
     actor = MLPModel(
@@ -95,6 +134,12 @@ def train(args, conns):
         last = [m for m in actor.mlp if isinstance(m, torch.nn.Linear)][-1]
         last.weight.zero_()
         last.bias.zero_()
+        if args.init:
+            source = Actor(args.init)
+            if not set(BRANCHES[args.branch]).issubset(source.profiles):
+                raise ValueError("Incompatible warm start")
+            for target, value in zip(actor.mlp.parameters(), source.params, strict=True):
+                target.copy_(torch.from_numpy(value))
     storage = RolloutStorage("rl", args.envs, args.horizon, obs, [ACT], device=device)
     alg = PPO(
         actor,
@@ -103,7 +148,7 @@ def train(args, conns):
         num_learning_epochs=4,
         num_mini_batches=4,
         schedule="fixed",
-        learning_rate=0.0006,
+        learning_rate=0.0002 if args.init else 0.0006,
         entropy_coef=0.002,
         gamma=0.985,
         lam=0.95,
@@ -111,7 +156,10 @@ def train(args, conns):
     )
     out = DIR / args.run
     out.mkdir(parents=True, exist_ok=False)
-    (out / "config.json").write_text(json.dumps(vars(args), indent=2))
+    config = vars(args).copy()
+    if args.init:
+        config["init_sha256"] = sha256(Path(args.init).read_bytes()).hexdigest()
+    (out / "config.json").write_text(json.dumps(config, indent=2))
     start = monotonic()
     for step in range(1, args.updates + 1):
         passed = ended = 0
@@ -156,13 +204,16 @@ def train(args, conns):
                     inputs=obs["state"].cpu().numpy(),
                     outputs=candidate.cpu().numpy(),
                     robots=PROFILES,
+                    branch=args.branch,
                 )
                 torch.save(alg.save(), out / "training.pt")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--envs", type=int, default=16)
+    parser.add_argument("--branch", choices=BRANCHES, default="shared")
+    parser.add_argument("--init", help="Warm start actor only from a checked NumPy export")
+    parser.add_argument("--envs", type=int)
     parser.add_argument("--horizon", type=int, default=24)
     parser.add_argument("--updates", type=int, default=48)
     parser.add_argument("--seed", type=int, default=31)
@@ -172,7 +223,16 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not args.run or Path(args.run).name != args.run or args.run == "..":
         parser.error("Choose a new run name, not a path")
-    if args.envs % 4 or min(args.envs, args.horizon, args.updates, args.save_every) < 1:
-        parser.error("Use a multiple of four workers and positive counts")
-    with workers(args.envs, args.seed) as conns:
+    count = len(BRANCHES[args.branch])
+    if args.envs is None:
+        args.envs = {"shared": 16, "point": 12, "wheel": 8}[args.branch]
+    if (
+        args.envs % count
+        or args.envs * args.horizon % 4
+        or min(args.envs, args.horizon, args.updates, args.save_every) < 1
+    ):
+        parser.error(
+            f"Use multiples of {count} workers, a rollout divisible by four, and positive counts"
+        )
+    with workers(args.envs, args.seed, args.branch) as conns:
         train(args, conns)

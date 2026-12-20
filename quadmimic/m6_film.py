@@ -92,9 +92,17 @@ def view(name, physics, stack):
     return frame
 
 
-def film(path, seed):
-    actor = Actor(path)
-    output = path.with_name(f"{path.stem}_{seed}.mp4")
+def film(path, seed, wheel_path=None):
+    point = Actor(path)
+    rolling = Actor(wheel_path) if wheel_path else point
+    actors = [point, point, point, rolling]
+    if not all(n in a.profiles for n, a in zip(PROFILES, actors)):
+        raise ValueError(
+            "Provide a shared checkpoint or a point checkpoint plus --wheel-checkpoint"
+        )
+    stage = "M7" if wheel_path else "M6"
+    suffix = "_split" if wheel_path else ""
+    output = path.with_name(f"{path.stem}{suffix}_{seed}.mp4")
     title = ImageFont.truetype("DejaVuSans-Bold.ttf", 22)
     small = ImageFont.truetype("DejaVuSans.ttf", 18)
     with ExitStack() as stack:
@@ -132,7 +140,9 @@ def film(path, seed):
         )
         views = []
         for kind, size, label in CASES:
-            trials = [rollout(name, kind, size, seed, actor) for name in PROFILES]
+            trials = [
+                rollout(name, kind, size, seed, actor) for name, actor in zip(PROFILES, actors)
+            ]
             if not views:
                 views = [view(n, s.model, stack) for n, (_, s) in zip(PROFILES, trials)]
             print(label, [s.reason or "pass" for _, s in trials], flush=True)
@@ -140,7 +150,10 @@ def film(path, seed):
                 image = Image.new("RGB", (1280, 768), NAVY)
                 draw = ImageDraw.Draw(image)
                 draw.text(
-                    (16, 14), "QuadMimic   /   M6     +     " + label, font=title, fill="white"
+                    (16, 14),
+                    f"QuadMimic   /   {stage}     +     " + label,
+                    font=title,
+                    fill="white",
                 )
                 draw.text(
                     (1262, 17),
@@ -181,8 +194,11 @@ def film(path, seed):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
+    parser.add_argument(
+        "--wheel-checkpoint", type=Path, help="Use a separate residual for L2 Ultra"
+    )
     parser.add_argument("--seed", type=int, default=910001)
     parser.add_argument("--fetch", action="store_true")
     args = parser.parse_args()
     ensure_inputs(args.fetch, "visuals.sha256")
-    film(args.checkpoint, args.seed)
+    film(args.checkpoint, args.seed, args.wheel_checkpoint)

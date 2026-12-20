@@ -9,6 +9,7 @@ from quadmimic.catalog import ROOT, load
 from quadmimic.gait import OUT, ROBOTS
 from quadmimic.m6 import ACT, OBS, PROFILES, STRIDE, Adapter, Episode
 from quadmimic.m6_eval import Actor, evaluate
+from quadmimic.m6_train import COURSES, shaping
 from quadmimic.pd_baseline import build
 from quadmimic.terrain import Terrain, episode
 from quadmimic.wheel import chassis, trial
@@ -68,6 +69,26 @@ class SharedPolicyTests(unittest.TestCase):
                 self.assertEqual(base[key], shared[key])
             self.assertAlmostEqual(base["last_foot_x"], shared["last_foot_x"], places=7)
 
+    def test_branch_shaping(self):
+        for courses, probs in COURSES.values():
+            self.assertAlmostEqual(sum(probs), 1)
+            self.assertEqual(len(courses), len(probs))
+        ep = SimpleNamespace(
+            terrain=Terrain("stairs", 0.04),
+            tick=100,
+            adapter=SimpleNamespace(feet=list(range(4)), vel=np.arange(16)),
+            data=SimpleNamespace(xpos=np.tile([0.35, 0, 0.03], (4, 1)), qvel=np.ones(16)),
+        )
+        self.assertEqual(shaping(ep, "shared"), 0)
+        self.assertLess(shaping(ep, "point"), 0)
+        ep.data.xpos[:, 2] = 0.10
+        self.assertEqual(shaping(ep, "point"), 0)
+        self.assertEqual(shaping(ep, "wheel"), 0)
+        ep.tick = 180
+        self.assertLess(shaping(ep, "wheel"), 0)
+        ep.data.qvel[:] = 0
+        self.assertEqual(shaping(ep, "wheel"), 0)
+
     def test_actor_contract(self):
         with TemporaryDirectory() as tmp:
             p = Path(tmp) / "actor.npz"
@@ -78,7 +99,14 @@ class SharedPolicyTests(unittest.TestCase):
             params.update(robots=PROFILES, inputs=np.zeros((2, OBS)), outputs=np.zeros((2, ACT)))
             np.savez(p, **params)
             np.testing.assert_array_equal(Actor(p)(np.zeros(OBS)), np.zeros(ACT))
+            self.assertEqual(Actor(p).profiles, PROFILES)
+            for branch, unsupported in [("point", "l2_ultra"), ("wheel", "go2")]:
+                path = p.with_name(branch + ".npz")
+                np.savez(path, branch=branch, **params)
+                with self.assertRaisesRegex(ValueError, "does not support"):
+                    evaluate((unsupported, "flat", 0, 903001, path))
             for change in (
+                {"branch": "unknown"},
                 {"robots": PROFILES[::-1]},
                 {"p5": np.zeros(12)},
                 {"inputs": np.full((2, OBS), np.nan)},

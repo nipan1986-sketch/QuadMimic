@@ -11,6 +11,7 @@ from .terrain import Terrain, get_lib
 
 DIR = OUT.with_name("m6")
 PROFILES = (*ROBOTS, "l2f", "l2_ultra")
+BRANCHES = {"shared": PROFILES, "point": PROFILES[:-1], "wheel": PROFILES[-1:]}
 TRAIN = (
     ("flat", 0),
     ("slope", 5),
