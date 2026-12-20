@@ -1,7 +1,37 @@
 # QuadMimic
 
-**One tracking pipeline for Aegis, Go2 and L2F.** Each robot learns
-its own policy to walk, turn, crouch, rise, offer a paw and walk away.
+**One policy walks, jumps, lands and keeps walking.** Train motion-conditioned
+quadruped policies with SuperMimic, test terrain corrections with PPO, and
+measure both in closed-loop MuJoCo. One policy per robot, not shared weights
+across robots.
+
+[Open CPU notebook](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/main/quickstart.ipynb) · [Train the policy](M10.md) · [Compare results](M9.md) · [Stair challenge](M10.md#stair-challenge)
+
+![One Aegis ONNX policy recovering from its side and jumping between walking segments in MuJoCo](media/aegis-joint.gif)
+
+**M10 · Aegis simulation.** Two real-time excerpts from one 50 Hz ONNX actor.
+No physics or history reset within either sequence. Side recovery starts
+already on the ground. Four resets per side and four walk-jump-walk resets
+passed. Hind-leg balance passed only 1/4. [Protocol and failures](M10.md).
+
+### Try it without a GPU
+
+Generate and check the four **scripted references**, not the learned actor.
+From a checkout in a fresh Python 3.10 environment:
+
+```sh
+python -m pip install -r requirements.txt
+python -m quadmimic.agility --fetch
+```
+
+Inspect `outputs/agility/report.json`. The command fetches pinned Aegis
+inputs and checks their hashes. Weights are not bundled. For a second run
+choose a fresh directory with `--out`.
+
+### More robots
+
+Aegis, Go2 and L2F learn to walk, turn, crouch, rise and offer a paw.
+L2 Ultra uses a separate wheel controller. [Backend guide](BACKENDS.md).
 
 **Correction:** The earlier 20.952 kg point-foot experiment used a legacy
 XG2 asset, not the wheeled L2. None of its scores establish L2 performance.

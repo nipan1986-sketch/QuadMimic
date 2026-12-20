@@ -5,21 +5,43 @@ import json
 from dataclasses import asdict
 
 import numpy as np
-import torch
-from supermimic.policy.nets import Policy, PolicyCfg
 
 from .features import examples
 from .gait import OUT, PROFILES, ROBOTS
 from .skills import clips
 
 
-def train(robot, device, steps, skills=False):
+def train(robot, device, steps, skills=False, agility_run=None):
+    import torch
+    from supermimic.policy.nets import Policy, PolicyCfg
+
+    torch.set_num_threads(1)
     root = (OUT.with_name("skills") if skills else OUT) / robot
     inputs = []
     for split, name, _ in clips(skills):
         if split == "train":
             with np.load(root / split / (name + ".npz"), allow_pickle=False) as clip:
                 inputs.append(examples(clip))
+    if agility_run is not None:
+        from .agility import SKILLS
+
+        if not skills or robot != "ffr_aegis_ultra" or not agility_run.isidentifier():
+            raise ValueError("Use --skills --robot ffr_aegis_ultra and a fresh agility run name")
+        refs = OUT.with_name("agility")
+        approved = {
+            r["skill"] for r in json.loads((refs / "report.json").read_text()) if r["passed"]
+        }
+        if approved != set(SKILLS):
+            raise ValueError("Missing qualified references")
+        with np.load(root / "train/constant0.npz", allow_pickle=False) as base:
+            names = base["names"]
+        for name in SKILLS:
+            with np.load(refs / (name + ".npz"), allow_pickle=False) as clip:
+                if clip["fps"] != 50 or not np.array_equal(clip["names"], names):
+                    raise ValueError("Reference order or rate changed")
+                inputs.extend([examples(clip)] * 4)
+        root = refs / "runs" / agility_run
+        root.mkdir(parents=True, exist_ok=False)
     obs, goal, action = [torch.tensor(np.vstack(a), device=device) for a in zip(*inputs)]
     torch.manual_seed(31)
     cfg = PolicyCfg(
@@ -95,13 +117,29 @@ def train(robot, device, steps, skills=False):
     )
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--agility-run", help="Train one experimental actor with M3 and M9 references"
+    )
     parser.add_argument("--steps", type=int)
     parser.add_argument("--skills", action="store_true")
     parser.add_argument("--robot", choices=PROFILES)
     parser.add_argument("--device", default="cuda:0")
-    args = parser.parse_args()
-    torch.set_num_threads(1)
+    args = parser.parse_args(argv)
+    if args.agility_run is not None and (
+        not args.agility_run.isidentifier() or args.robot != "ffr_aegis_ultra" or not args.skills
+    ):
+        parser.error("Specify --skills --robot ffr_aegis_ultra and a fresh run identifier")
     for name in [args.robot] if args.robot else ROBOTS:
-        train(name, args.device, args.steps or (8000 if args.skills else 4000), args.skills)
+        train(
+            name,
+            args.device,
+            args.steps or (8000 if args.skills else 4000),
+            args.skills,
+            args.agility_run,
+        )
+
+
+if __name__ == "__main__":
+    main()

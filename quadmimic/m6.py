@@ -45,6 +45,15 @@ class Adapter:
         self.last = np.zeros(ACT)
         self.action = self.last.copy()
         self.tick = 0
+        self.retract = np.zeros(4, dtype=int)
+        self.impacts = 0
+
+    def riser(self, body):
+        if body in self.feet:
+            i = self.feet.index(body)
+            if not self.retract[i]:
+                self.retract[i] = 6
+                self.impacts += 1
 
     def set(self, act):
         if np.shape(act) != (ACT,) or not np.isfinite(act).all():
@@ -61,6 +70,12 @@ class Adapter:
         # Coupling knee flexion with hip rotation shortens a leg without a large sweep.
         delta = a[:12].reshape(4, 3) * [0.055, 0.12, -0.26]
         delta[:, 1] -= 0.5 * delta[:, 2]
+        if self.retract.any():
+            # Six 50 Hz ticks. Shorten the contacting leg before extending again.
+            pulse = np.array([0.0, 0.0, 0.25, 0.6, 1.0, 0.85, 0.45])[self.retract]
+            delta[:, 1] += 0.22 * pulse
+            delta[:, 2] -= 0.40 * pulse
+            np.maximum(0, self.retract - 1, out=self.retract)
         out = target.copy()
         out[:12] += amount * delta.ravel()[self.order]
         if self.rolling:
@@ -69,7 +84,9 @@ class Adapter:
 
 
 class Episode:
-    def __init__(self, robot, kind, size, seed, *, tracker=None, park_kp=wheel.PARK_KP):
+    def __init__(
+        self, robot, kind, size, seed, *, tracker=None, park_kp=wheel.PARK_KP, reflex=False
+    ):
         terrain = Terrain(kind, size)
         rolling = robot == "l2_ultra"
         lib = wheel.chassis(terrain) if rolling else get_lib(robot, kind, size, tracker)
@@ -90,6 +107,8 @@ class Episode:
             self.request = self.sim.command
         else:
             self.sim = Session(lib, self.delay, residual=self.adapter)
+            if reflex:
+                self.sim.plant.riser_callback = self.adapter.riser
             self.data = self.sim.plant.data
             self.request = self.sim.plan.command
         self.request("fast")

@@ -61,6 +61,7 @@ class Plant:
         self.data = mj.MjData(model)
         self.feet = [model.body(cfg.legs[l][3]).id for l in LEGS]
         self.terrain = terrain
+        self.riser_callback = None
         self.surface_count = int(model.body_geomnum[0])
         self.home = np.tile(cfg.home, 4)
         self.effort = np.tile(cfg.effort, 4)
@@ -95,6 +96,13 @@ class Plant:
             ):
                 raise SimulationFault(f"fall at {i}")
             for c in d.contact:
+                if (
+                    self.riser_callback is not None
+                    and c.efc_address >= 0
+                    and abs(c.frame[0]) > 0.55
+                    and min(c.geom1, c.geom2) < self.surface_count
+                ):
+                    self.riser_callback(int(model.geom_bodyid[max(c.geom1, c.geom2)]))
                 if (
                     min(c.geom1, c.geom2) < self.surface_count
                     and model.geom_bodyid[max(c.geom1, c.geom2)] not in self.feet

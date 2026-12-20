@@ -47,13 +47,32 @@ def shaping(ep, branch):
     return 0.0
 
 
-def worker(conn, robot, seed, branch, tracker, park_kp):
+def stair_height(progress, rng):
+    # No 45 or 65 mm evaluation steps in the training pool.
+    values = (0.010, 0.015, 0.020, 0.025, 0.030, 0.035, 0.040, 0.050, 0.055, 0.060)
+    end = min(len(values), 3 + int(8 * progress))
+    return float(rng.choice(values[max(0, end - 4) : end]))
+
+
+def worker(conn, robot, seed, branch, tracker, park_kp, stair_steps):
     rng = np.random.default_rng(seed)
+
+    decisions = 0
 
     def reset():
         courses, probs = COURSES[branch]
         k, z = courses[rng.choice(len(courses), p=probs)]
-        return Episode(robot, k, z, int(rng.integers(1, 800000)), tracker=tracker, park_kp=park_kp)
+        if stair_steps and rng.random() < 0.85:
+            k, z = "stairs", stair_height(decisions / stair_steps, rng)
+        return Episode(
+            robot,
+            k,
+            z,
+            int(rng.integers(1, 800000)),
+            tracker=tracker,
+            park_kp=park_kp,
+            reflex=bool(stair_steps),
+        )
 
     ep = reset()
     conn.send(ep.obs())
@@ -61,6 +80,7 @@ def worker(conn, robot, seed, branch, tracker, park_kp):
         a = conn.recv()
         if a is None:
             return
+        decisions += 1
         reward, done = ep.step(a)
         if not done:
             reward += shaping(ep, branch)
@@ -71,7 +91,7 @@ def worker(conn, robot, seed, branch, tracker, park_kp):
 
 
 @contextmanager
-def workers(n, seed, branch, trackers, park_kp):
+def workers(n, seed, branch, trackers, park_kp, stair_steps):
     profiles = BRANCHES[branch]
     ctx = mp.get_context("spawn")
     conns = []
@@ -88,6 +108,7 @@ def workers(n, seed, branch, trackers, park_kp):
                     branch,
                     trackers.get(profiles[i % len(profiles)]),
                     park_kp,
+                    stair_steps,
                 ),
                 daemon=True,
             )
@@ -217,6 +238,7 @@ def train(args, conns):
                     tracker_run=args.tracker_run,
                     tracker_hashes=json.dumps(args.tracker_hashes),
                     park_kp=args.park_kp,
+                    reflex=args.stair_course,
                 )
                 torch.save(alg.save(), out / "training.pt")
                 (out / "budget.json").write_text(
@@ -245,6 +267,7 @@ def main(argv=None):
     )
     parser.add_argument("--park-kp", type=float, choices=(2.0, 6.0), default=2.0)
     parser.add_argument("--learning-rate", type=float)
+    parser.add_argument("--stair-course", action="store_true")
     parser.add_argument("--envs", type=int)
     parser.add_argument("--horizon", type=int, default=24)
     parser.add_argument("--updates", type=int, default=48)
@@ -278,7 +301,16 @@ def main(argv=None):
         if args.tracker_run and r != "l2_ultra"
     }
     args.tracker_hashes = {r: digest(p) for r, p in trackers.items()}
-    with workers(args.envs, args.seed, args.branch, trackers, args.park_kp) as conns:
+    if args.stair_course and args.branch != "point":
+        parser.error("The riser response requires point feet")
+    with workers(
+        args.envs,
+        args.seed,
+        args.branch,
+        trackers,
+        args.park_kp,
+        args.updates * args.horizon if args.stair_course else 0,
+    ) as conns:
         train(args, conns)
 
 

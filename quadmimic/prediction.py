@@ -7,6 +7,27 @@ import torch
 from torch.nn.functional import binary_cross_entropy_with_logits
 
 
+def with_failure_replay(act, seed):
+    """Perturb a quarter of collection environments, never the imagined actor."""
+    gen = None
+    tick = 0
+    bias = None
+
+    @torch.no_grad()
+    def collect(obs):
+        nonlocal tick, bias, gen
+        action = act(obs)
+        if gen is None:
+            gen = torch.Generator(device=action.device).manual_seed(seed + 1031)
+        if tick % 15 == 0:
+            bias = torch.zeros_like(action)
+            bias[::4].uniform_(-2.5, 2.5, generator=gen)
+        tick += 1
+        return action + bias
+
+    return collect
+
+
 def initialize_head(head):
     # Work in multiples of the actual height, tilt and optional foot thresholds.
     gen = torch.Generator(device=head.scale.device).manual_seed(101)

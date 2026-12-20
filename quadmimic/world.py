@@ -129,6 +129,13 @@ def train(args, run):
     )
     robots.ROBOT_NAMES = tuple(robots.ROBOTS)
     warm = args.warm or src / "warm.pt"
+    extra = {}
+    if args.agility_run:
+        from .agility import SKILLS as extras
+
+        agility = WORLD.parent / "agility"
+        warm = agility / "runs" / args.agility_run / "warm.pt"
+        extra = {name: agility / "references" / f"{name}.npz" for name in extras}
     state = torch.load(warm, map_location="cpu", weights_only=True)
     if state["config"]["robot"] != args.robot:
         raise ValueError("Wrong warm-start robot")
@@ -151,8 +158,19 @@ def train(args, run):
         path = src / "train" / f"{key}.npz"
         with np.load(path, allow_pickle=False) as clip:
             batches.append([x[:: max(1, len(x) // 4)][:4] for x in examples(clip)[:2]])
+    for name in extra:
+        with np.load(agility / f"{name}.npz", allow_pickle=False) as clip:
+            batches.append([x[:4] for x in examples(clip)[:2]])
     samples = tuple(torch.from_numpy(np.vstack(x)) for x in zip(*batches))
     run.mkdir(parents=True, exist_ok=False)
+    if extra:
+        from shutil import copyfile
+
+        combined = run / "training_clips"
+        combined.mkdir()
+        for source in [*cfg.data.npz_dir.glob("*.npz"), *extra.values()]:
+            copyfile(source, combined / source.name)
+        cfg.data.npz_dir = combined
     trainer = Trainer(cfg)
     trainer.policy.load_state_dict(state["policy"], strict=True)
     # Environment setup may change global matmul precision after Trainer sets it.
@@ -170,7 +188,8 @@ def train(args, run):
         "robot": args.robot,
         "warm_sha256": digest(warm),
         "manifest": digest(folder / "manifest.json"),
-        "initial_error": parity(src / "actor.onnx", cpu, samples),
+        "agility": {name: digest(path) for name, path in extra.items()},
+        "initial_error": parity((warm.parent if extra else src) / "actor.onnx", cpu, samples),
         "horizon": cfg.policy_trainer.horizon,
         "window": cfg.wm_trainer.window,
     }
@@ -183,7 +202,12 @@ def train(args, run):
         from .prediction import initialize_head
 
         initialize_head(trainer.wm.term_head)
+    if args.failure_replay:
+        from .prediction import with_failure_replay
+
+        trainer.act = with_failure_replay(trainer.act, args.seed)
     audit.update(
+        failure_replay=args.failure_replay,
         term_prior=args.term_prior,
         seed=args.seed,
         envs=args.envs,
@@ -200,6 +224,14 @@ def train(args, run):
     trainer.run()
     torch.cuda.synchronize()
     audit["train_seconds"] = perf_counter() - start
+    if args.failure_replay:
+        b = trainer.buffer
+        e, t = torch.where(b.window_mask(1))
+        events = b.done[e, (t + 1) % b.T]
+        audit["replay_events"] = int(events.sum())
+        audit["disturbed_events"] = int(events[e % 4 == 0].sum())
+        if not audit["disturbed_events"] or trainer.wm_trainer.nan_skips:
+            raise RuntimeError("No disturbed terminations or invalid world update")
     for k, m in modules.items():
         delta = float(torch.linalg.vector_norm(params(m) - before[k]))
         if not np.isfinite(delta) or delta <= 0:
@@ -295,10 +327,27 @@ def main(argv=None):
     parser.add_argument(
         "--compare", help="Instead of training, probe this run against another run on fresh replay"
     )
+    parser.add_argument("--agility-run", help="Warm-start a dedicated Aegis agility experiment")
+    parser.add_argument(
+        "--failure-replay",
+        action="store_true",
+        help="Perturb one quarter of the collection environments",
+    )
     parser.add_argument("--eager", action="store_true")
     args = parser.parse_args(argv)
     if (
         not args.run.isidentifier()
+        or (
+            args.agility_run is not None
+            and (
+                args.robot != PROFILES[0]
+                or args.warm
+                or not args.agility_run.isidentifier()
+                or args.stage != "train"
+                or args.compare
+            )
+        )
+        or (args.failure_replay and (args.stage != "train" or args.compare))
         or (args.stress and not args.compare)
         or (
             args.compare is not None

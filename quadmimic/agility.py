@@ -67,12 +67,17 @@ def targets(skill, plant):
 
 def generate(model, cfg, skill):
     plant = Plant(model, cfg)
+    return rollout(plant, skill, targets(skill, plant))
+
+
+def rollout(plant, skill, commands, *, settle=30):
+    model = plant.model
     d = plant.data
     frames = []
     air = hold = stable = longest_air = longest_hold = 0
     side_start = nonfoot = False
     lo, hi = model.jnt_range[1:].T
-    for tick, q in enumerate(targets(skill, plant)):
+    for tick, q in enumerate(commands):
         if not np.isfinite(q).all() or np.any(q < lo) or np.any(q > hi):
             raise ValueError(f"{skill}: invalid reference at {tick}")
         frames.append((d.qpos.copy(), d.qvel.copy(), q))
@@ -94,13 +99,13 @@ def generate(model, cfg, skill):
                     if wrench[0] > 1:
                         loaded.add(int(model.geom_bodyid[max(c.geom1, c.geom2)]))
             if (
-                tick == 29
+                tick == settle - 1
                 and loaded
                 and abs(d.xmat[1, 7]) > 0.94
                 and np.linalg.norm(d.qvel[:6]) < 0.25
             ):
                 side_start = True
-            if not skill.startswith("recover") or tick >= 125:
+            if not skill.startswith("recover") or tick >= settle + 95:
                 nonfoot |= bool(support.difference(plant.feet))
             air = air + 1 if not support and d.qpos[2] > 0.36 else 0
             longest_air = max(longest_air, air)
@@ -117,12 +122,14 @@ def generate(model, cfg, skill):
             still = d.xmat[1, 8] > 0.98 and d.qpos[2] > 0.28 and np.linalg.norm(d.qvel[:6]) < 0.12
             stable = stable + 1 if still and loaded == set(plant.feet) else 0
     dt = model.opt.timestep
+    if skill.startswith("recover") and not settle:
+        side_start = bool(abs(frames[0][0][4]) > 0.6)
     passed = {
         "jump": longest_air * dt >= 0.06 and stable * dt >= 0.3,
         "hind_hold": longest_hold * dt >= 0.8,
     }.get(skill, side_start and stable * dt >= 0.3)
     if skill.startswith("recover"):
-        frames = frames[30:]
+        frames = frames[settle:]
     arrays = {k: np.stack(v) for k, v in zip(("qpos", "qvel", "target"), zip(*frames))}
     report = {
         "skill": skill,
@@ -138,8 +145,13 @@ def generate(model, cfg, skill):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--fetch", action="store_true", help="Fetch missing pinned Aegis inputs")
     p.add_argument("--out", type=Path, default=Path("outputs/agility"))
-    out = p.parse_args().out
+    from .sources import ensure_inputs
+
+    args = p.parse_args()
+    ensure_inputs(args.fetch, profile="ffr_aegis_ultra")
+    out = args.out
     cfg = load("ffr_aegis_ultra")
     model, _ = build(cfg)
     out.mkdir(parents=True, exist_ok=False)

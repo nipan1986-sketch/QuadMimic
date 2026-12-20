@@ -38,6 +38,9 @@ class Actor:
                 or (self.run and (not self.run.isidentifier() or self.branch == "wheel"))
             ):
                 raise ValueError("Invalid controller contract")
+            self.reflex = bool(data["reflex"]) if "reflex" in data else False
+            if self.reflex and self.branch != "point":
+                raise ValueError("Riser reflex requires point feet")
             self.params = [data[f"p{i}"] for i in range(6)]
             shapes = [(128, OBS), (128,), (64, 128), (64,), (ACT, 64), (ACT,)]
             if [p.shape for p in self.params] != shapes:
@@ -55,7 +58,7 @@ class Actor:
         if robot not in self.profiles:
             raise ValueError(f"Checkpoint does not support {robot}")
         tracker = resolve(robot, self.run, self.hashes[robot]) if robot in self.hashes else None
-        return {"tracker": tracker, "park_kp": self.park_kp}
+        return {"reflex": self.reflex, "tracker": tracker, "park_kp": self.park_kp}
 
     def __call__(self, obs):
         x = obs
@@ -96,6 +99,7 @@ def evaluate(task, *, controller=None, pitch_park=False):
         "peak_tilt": sim.peak,
         "last_foot_x": sim.foot_min,
         "ticks": sim.tick,
+        "retractions": sim.adapter.impacts,
         "return": total,
         "tracker": (control.run if control and control.run else "m3")
         if robot != "l2_ultra"
