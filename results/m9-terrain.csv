@@ -1,0 +1,16 @@
+robot,group,arm,cases,passed,flat_0,slope_7,rough_0.032,stairs_0.045,stairs_0.065,rank,stairs_0.015,stairs_0.03,slope_10,slope_12
+ffr_aegis_ultra,terrain,parent,60,30,12,12,6,0,0,3,,,,
+ffr_aegis_ultra,terrain,controller,60,31,12,12,7,0,0,2,,,,
+ffr_aegis_ultra,terrain,ppo,60,32,12,12,8,0,0,1,,,,
+go2,terrain,parent,60,31,12,11,8,0,0,3,,,,
+go2,terrain,controller,60,33,12,12,9,0,0,1,,,,
+go2,terrain,ppo,60,32,12,12,8,0,0,2,,,,
+l2f,terrain,parent,60,23,8,10,5,0,0,1,,,,
+l2f,terrain,controller,60,19,7,6,6,0,0,3,,,,
+l2f,terrain,ppo,60,20,3,11,6,0,0,2,,,,
+l2_ultra,terrain,parent,60,36,12,12,12,0,0,1,,,,
+l2_ultra,terrain,controller,60,24,5,12,7,0,0,2,,,,
+l2_ultra,terrain,ppo,60,16,1,12,3,0,0,3,,,,
+l2_ultra,wheel_probe,parent,48,23,,,,,,1,12,10,1,0
+l2_ultra,wheel_probe,controller,48,17,,,,,,2,5,6,6,0
+l2_ultra,wheel_probe,ppo,48,16,,,,,,3,6,4,6,0

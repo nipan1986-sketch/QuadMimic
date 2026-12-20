@@ -101,8 +101,8 @@ class Residual:
 
 
 @lru_cache(maxsize=15)
-def get_lib(robot, kind, size):
-    return Library(robot, Terrain(kind, size))
+def get_lib(robot, kind, size, tracker=None):
+    return Library(robot, Terrain(kind, size), tracker=tracker)
 
 
 def episode(task):

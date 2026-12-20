@@ -2,12 +2,14 @@
 
 import argparse
 import csv
+import json
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
+from .fusion import resolve
 from .m6 import ACT, BRANCHES, OBS, PROFILES, Episode
 from .terrain import TEST
 
@@ -23,6 +25,19 @@ class Actor:
             if self.branch not in BRANCHES:
                 raise ValueError("Unknown controller branch")
             self.profiles = BRANCHES[self.branch]
+            self.run = str(data["tracker_run"]) if "tracker_run" in data else ""
+            self.hashes = (
+                json.loads(str(data["tracker_hashes"])) if "tracker_hashes" in data else {}
+            )
+            if set(self.hashes) != (set(self.profiles) - {"l2_ultra"} if self.run else set()):
+                raise ValueError("Missing tracker identity")
+            self.park_kp = float(data["park_kp"]) if "park_kp" in data else 2.0
+            if (
+                self.park_kp not in (2.0, 6.0)
+                or (self.branch == "point" and self.park_kp != 2.0)
+                or (self.run and (not self.run.isidentifier() or self.branch == "wheel"))
+            ):
+                raise ValueError("Invalid controller contract")
             self.params = [data[f"p{i}"] for i in range(6)]
             shapes = [(128, OBS), (128,), (64, 128), (64,), (ACT, 64), (ACT,)]
             if [p.shape for p in self.params] != shapes:
@@ -36,6 +51,12 @@ class Actor:
                 raise ValueError("Non-finite parameters")
             np.testing.assert_allclose(self(x), y, atol=3e-6, rtol=1e-5)
 
+    def settings(self, robot):
+        if robot not in self.profiles:
+            raise ValueError(f"Checkpoint does not support {robot}")
+        tracker = resolve(robot, self.run, self.hashes[robot]) if robot in self.hashes else None
+        return {"tracker": tracker, "park_kp": self.park_kp}
+
     def __call__(self, obs):
         x = obs
         for i in (0, 2, 4):
@@ -48,12 +69,15 @@ class Actor:
 load_actor = lru_cache(maxsize=16)(Actor)
 
 
-def evaluate(task):
+def evaluate(task, *, controller=None, pitch_park=False):
     robot, kind, size, seed, checkpoint = task
     policy = load_actor(checkpoint) if checkpoint else None
-    if policy and robot not in policy.profiles:
-        raise ValueError(f"Checkpoint does not support {robot}")
-    sim = Episode(robot, kind, size, seed)
+    control = load_actor(controller) if controller else policy
+    sim = Episode(robot, kind, size, seed, **(control.settings(robot) if control else {}))
+    if pitch_park:
+        if robot != "l2_ultra":
+            raise ValueError("Parking requires wheels")
+        sim.sim.pitch_park = True
     total = 0.0
     while True:
         act = policy(sim.obs()) if policy else np.zeros(ACT)
@@ -73,6 +97,15 @@ def evaluate(task):
         "last_foot_x": sim.foot_min,
         "ticks": sim.tick,
         "return": total,
+        "tracker": (control.run if control and control.run else "m3")
+        if robot != "l2_ultra"
+        else "rolling",
+        "park_kp": (
+            sim.sim.latched_kp if pitch_park and sim.sim.park is not None else sim.sim.park_kp
+        )
+        if robot == "l2_ultra"
+        else "",
+        "stop_span": float(np.linalg.norm(np.ptp(sim.tail, axis=0))) if len(sim.tail) == 20 else "",
         "friction": sim.friction,
         "delay_ms": sim.delay,
         "push_n": sim.push,

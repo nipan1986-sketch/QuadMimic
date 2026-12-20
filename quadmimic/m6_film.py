@@ -27,7 +27,7 @@ NAVY = "#101c28"
 
 
 def rollout(name, kind, size, seed, actor):
-    sim = Episode(name, kind, size, seed)
+    sim = Episode(name, kind, size, seed, **actor.settings(name))
     poses = [sim.data.qpos.copy()]
     while True:
         _, done = sim.step(actor(sim.obs()), record=poses)

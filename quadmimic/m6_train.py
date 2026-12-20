@@ -10,8 +10,10 @@ from time import monotonic
 
 import numpy as np
 
+from .fusion import checked_tracker
 from .m6 import ACT, BRANCHES, DIR, PROFILES, TRAIN, Episode
 from .m6_eval import Actor
+from .world import digest
 
 # Hold out the 45/65 mm stair and 7/10/12 degree evaluation geometries.
 COURSES = {
@@ -45,13 +47,13 @@ def shaping(ep, branch):
     return 0.0
 
 
-def worker(conn, robot, seed, branch):
+def worker(conn, robot, seed, branch, tracker, park_kp):
     rng = np.random.default_rng(seed)
 
     def reset():
         courses, probs = COURSES[branch]
         k, z = courses[rng.choice(len(courses), p=probs)]
-        return Episode(robot, k, z, int(rng.integers(1, 800000)))
+        return Episode(robot, k, z, int(rng.integers(1, 800000)), tracker=tracker, park_kp=park_kp)
 
     ep = reset()
     conn.send(ep.obs())
@@ -69,7 +71,7 @@ def worker(conn, robot, seed, branch):
 
 
 @contextmanager
-def workers(n, seed, branch):
+def workers(n, seed, branch, trackers, park_kp):
     profiles = BRANCHES[branch]
     ctx = mp.get_context("spawn")
     conns = []
@@ -79,7 +81,14 @@ def workers(n, seed, branch):
             parent, child = ctx.Pipe()
             proc = ctx.Process(
                 target=worker,
-                args=(child, profiles[i % len(profiles)], seed + i, branch),
+                args=(
+                    child,
+                    profiles[i % len(profiles)],
+                    seed + i,
+                    branch,
+                    trackers.get(profiles[i % len(profiles)]),
+                    park_kp,
+                ),
                 daemon=True,
             )
             proc.start()
@@ -148,7 +157,7 @@ def train(args, conns):
         num_learning_epochs=4,
         num_mini_batches=4,
         schedule="fixed",
-        learning_rate=0.0002 if args.init else 0.0006,
+        learning_rate=args.learning_rate or (0.0002 if args.init else 0.0006),
         entropy_coef=0.002,
         gamma=0.985,
         lam=0.95,
@@ -205,14 +214,37 @@ def train(args, conns):
                     outputs=candidate.cpu().numpy(),
                     robots=PROFILES,
                     branch=args.branch,
+                    tracker_run=args.tracker_run,
+                    tracker_hashes=json.dumps(args.tracker_hashes),
+                    park_kp=args.park_kp,
                 )
                 torch.save(alg.save(), out / "training.pt")
+                (out / "budget.json").write_text(
+                    json.dumps(
+                        {
+                            "steps": step * args.envs * args.horizon,
+                            "updates": step,
+                            "seconds": elapsed,
+                            "device": torch.cuda.get_device_name(device)
+                            if device.startswith("cuda")
+                            else device,
+                        },
+                        indent=2,
+                    )
+                )
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--branch", choices=BRANCHES, default="shared")
     parser.add_argument("--init", help="Warm start actor only from a checked NumPy export")
+    parser.add_argument(
+        "--tracker-run",
+        default="",
+        help="Freeze a gate-passing SuperMimic run for each point-foot profile",
+    )
+    parser.add_argument("--park-kp", type=float, choices=(2.0, 6.0), default=2.0)
+    parser.add_argument("--learning-rate", type=float)
     parser.add_argument("--envs", type=int)
     parser.add_argument("--horizon", type=int, default=24)
     parser.add_argument("--updates", type=int, default=48)
@@ -234,7 +266,19 @@ def main(argv=None):
         parser.error(
             f"Use multiples of {count} workers, a rollout divisible by four, and positive counts"
         )
-    with workers(args.envs, args.seed, args.branch) as conns:
+    if (args.branch == "wheel" and args.tracker_run) or (
+        args.branch == "point" and args.park_kp != 2.0
+    ):
+        parser.error("Point trackers and wheel parking have distinct contracts")
+    if args.learning_rate is not None and not 0 < args.learning_rate < 1:
+        parser.error("Invalid learning rate")
+    trackers = {
+        r: checked_tracker(r, args.tracker_run)
+        for r in BRANCHES[args.branch]
+        if args.tracker_run and r != "l2_ultra"
+    }
+    args.tracker_hashes = {r: digest(p) for r, p in trackers.items()}
+    with workers(args.envs, args.seed, args.branch, trackers, args.park_kp) as conns:
         train(args, conns)
 
 

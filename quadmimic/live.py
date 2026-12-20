@@ -30,7 +30,7 @@ HELP = "W walk | F faster | A/D left/right arc | C crouch | P offer paw | Space/
 
 
 class Library:
-    def __init__(self, name, terrain=None):
+    def __init__(self, name, terrain=None, *, tracker=None):
         import onnxruntime as ort
 
         self.cfg = load(name)
@@ -42,7 +42,7 @@ class Library:
         options = ort.SessionOptions()
         options.intra_op_num_threads = 1
         self.net = ort.InferenceSession(
-            str(directory / "actor.onnx"), options, providers=["CPUExecutionProvider"]
+            str(tracker or directory / "actor.onnx"), options, providers=["CPUExecutionProvider"]
         )
         names = [self.model.joint(i).name for i in range(1, 13)]
 

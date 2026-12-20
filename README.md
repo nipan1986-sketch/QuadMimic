@@ -11,6 +11,17 @@ XG2 asset, not the wheeled L2. None of its scores establish L2 performance.
 
 [Full video (MP4)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-skills.mp4) · [Reproduce M3](MULTI_SKILL.md) · [All 56 results](results/multi-skill.csv)
 
+### M9: SuperMimic to PPO and matched leaderboards
+
+[Reproduce M9](M9.md) · [Skill quality](results/m9-skills.csv) · [Terrain](results/m9-terrain.csv) · [Parking](results/m9-parking.csv)
+
+PPO can now learn a correction on top of a frozen, evaluated SuperMimic
+tracker. Aegis passed 32/60 terrain trials versus 30/60 for the parent.
+The other profiles did not beat their respective best controls. A separate
+wheel parking experiment improved 10-degree stops from 1/12 to 5/12.
+Stairs remain unsolved. Four new Aegis simulation references are available
+to generate locally, not yet learned by the tracking policies.
+
 ### M8: Choose a training backend
 
 [Setup, commands and paired results](BACKENDS.md). Use `python -m quadmimic.train`

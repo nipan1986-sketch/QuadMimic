@@ -6,6 +6,7 @@ from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 
@@ -119,6 +120,8 @@ def train(args, run):
     from supermimic.training.loop import Trainer
 
     verify(args.robot)
+    if args.compare:
+        run = run / (("stress_vs_" if args.stress else "probe_vs_") + args.compare)
     src = SKILLS / args.robot
     folder = WORLD / args.robot
     robots.ROBOTS.update(
@@ -129,7 +132,7 @@ def train(args, run):
     state = torch.load(warm, map_location="cpu", weights_only=True)
     if state["config"]["robot"] != args.robot:
         raise ValueError("Wrong warm-start robot")
-    cfg = TrainConfig(robot=args.robot, run_name=args.run, log_root=run.parent, seed=args.seed)
+    cfg = TrainConfig(robot=args.robot, run_name=run.name, log_root=run.parent, seed=args.seed)
     cfg.data.npz_dir = folder / "train"
     cfg.policy = PolicyCfg(**state["config"]["policy"])
     cfg.env.num_envs = args.envs
@@ -171,6 +174,23 @@ def train(args, run):
         "horizon": cfg.policy_trainer.horizon,
         "window": cfg.wm_trainer.window,
     }
+    if args.compare:
+        from .prediction import probe
+
+        return probe(trainer, run, args.compare, audit, args.stress)
+    start = perf_counter()
+    if args.term_prior:
+        from .prediction import initialize_head
+
+        initialize_head(trainer.wm.term_head)
+    audit.update(
+        term_prior=args.term_prior,
+        seed=args.seed,
+        envs=args.envs,
+        iterations=args.iterations,
+        gpu=torch.cuda.get_device_name(),
+        actor_lr=args.actor_lr,
+    )
     modules = {"world": trainer.wm, "actor": trainer.policy, "critic": trainer.critic}
 
     def params(module):
@@ -178,6 +198,8 @@ def train(args, run):
 
     before = {k: params(m) for k, m in modules.items()}
     trainer.run()
+    torch.cuda.synchronize()
+    audit["train_seconds"] = perf_counter() - start
     for k, m in modules.items():
         delta = float(torch.linalg.vector_norm(params(m) - before[k]))
         if not np.isfinite(delta) or delta <= 0:
@@ -262,10 +284,28 @@ def main(argv=None):
     parser.add_argument("--iterations", type=int, default=150)
     parser.add_argument("--seed", type=int, default=31)
     parser.add_argument("--actor-lr", type=float, default=2e-6)
+    parser.add_argument(
+        "--stress",
+        action="store_true",
+        help="Disturb simulation actions during a paired prediction probe",
+    )
+    parser.add_argument(
+        "--term-prior", action="store_true", help="Fit analytic termination examples before replay"
+    )
+    parser.add_argument(
+        "--compare", help="Instead of training, probe this run against another run on fresh replay"
+    )
     parser.add_argument("--eager", action="store_true")
     args = parser.parse_args(argv)
     if (
         not args.run.isidentifier()
+        or (args.stress and not args.compare)
+        or (
+            args.compare is not None
+            and (
+                not args.compare.isidentifier() or args.compare == args.run or args.stage != "train"
+            )
+        )
         or args.envs < 2
         or args.iterations < 45
         or not 0 < args.actor_lr < 1

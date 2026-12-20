@@ -15,9 +15,8 @@ imports only the selected backend. Keep the GPU environments separate.
 
 The earlier [in-place tracker](TRAINING.md) was a separate experiment.
 M8 uses the full upstream training loop with our own M3 network sizes and
-a supervised initialization. It is not training from scratch. The two
-backends do not exchange checkpoints automatically. In particular, PPO
-still uses the original M3 or rolling controller, not a newly trained ONNX.
+a supervised initialization. It is not training from scratch. PPO defaults to the original M3 or rolling controller. [M9](M9.md)
+adds an opt-in frozen SuperMimic tracker via `--tracker-run`.
 
 ## SuperMimic
 

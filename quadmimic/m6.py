@@ -69,10 +69,10 @@ class Adapter:
 
 
 class Episode:
-    def __init__(self, robot, kind, size, seed):
+    def __init__(self, robot, kind, size, seed, *, tracker=None, park_kp=wheel.PARK_KP):
         terrain = Terrain(kind, size)
         rolling = robot == "l2_ultra"
-        lib = wheel.chassis(terrain) if rolling else get_lib(robot, kind, size)
+        lib = wheel.chassis(terrain) if rolling else get_lib(robot, kind, size, tracker)
         self.model = lib.model
         self.terrain = terrain
         self.adapter = Adapter(robot, lib)
@@ -83,7 +83,9 @@ class Episode:
         self.push = float(rng.choice([-1, 1]) * rng.uniform(12, 36))
         self.onset = int(rng.integers(47, 102))
         if rolling:
-            self.sim = wheel.Rolling(lib, delay_ms=self.delay, residual=self.adapter)
+            self.sim = wheel.Rolling(
+                lib, delay_ms=self.delay, residual=self.adapter, park_kp=park_kp
+            )
             self.data = self.sim.data
             self.request = self.sim.command
         else:
