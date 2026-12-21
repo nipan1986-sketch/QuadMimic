@@ -10,6 +10,7 @@ import mujoco as mj
 import numpy as np
 
 from .catalog import load
+from .contract import KD
 from .features import goals
 from .gait import OUT, PROFILES, RATE, ROBOTS, Plant, SimulationFault
 from .gait_eval import tracker
@@ -150,7 +151,7 @@ class Session:
             target = self.residual(target, d, float(self.plan.weights.sum()))
         d.xfrc_applied[1, 1] = push_n
         # Dampen L2F body oscillation only after the planner has finished braking.
-        damping = 6.0 if self.label == "stand" and self.plan.lib.cfg.name == "l2f" else 3.0
+        damping = 6.0 if self.label == "stand" and self.plan.lib.cfg.name == "l2f" else KD
         self.plant.step(target, self.tick, self.label in ("down", "low", "rise"), damping=damping)
         self.tick += 1
         return target

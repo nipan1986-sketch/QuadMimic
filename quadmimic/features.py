@@ -2,8 +2,7 @@
 
 import numpy as np
 
-HOME = np.tile([0.0, 0.8, -1.5], 4)
-SCALE = 0.25
+from .contract import FUTURE, HISTORY, HOME, SCALE
 
 
 def gravity(q):
@@ -28,8 +27,8 @@ def goals(q, v):
             q[:, 2],
         ]
     )
-    indices = np.minimum(np.arange(len(q))[:, None] + np.arange(10), len(q) - 1)
-    return frame[indices].reshape(len(q), 340).astype(np.float32)
+    indices = np.minimum(np.arange(len(q))[:, None] + np.arange(FUTURE), len(q) - 1)
+    return frame[indices].reshape(len(q), 34 * FUTURE).astype(np.float32)
 
 
 def observation(q, v, previous):
@@ -54,5 +53,5 @@ def examples(clip):
     actions = (clip["target"] - HOME) / SCALE
     previous = np.vstack([np.zeros(12), actions[:-1]])
     frame = observation(q, v, previous)
-    indices = np.maximum(np.arange(len(q))[:, None] + np.arange(-9, 1), 0)
+    indices = np.maximum(np.arange(len(q))[:, None] + np.arange(1 - HISTORY, 1), 0)
     return flatten(frame[indices]), goals(q, v), actions.astype(np.float32)

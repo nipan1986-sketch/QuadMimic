@@ -8,6 +8,7 @@ import mujoco as mj
 import numpy as np
 
 from .catalog import load
+from .contract import KD, KP
 from .gait import SUBSTEPS, Plant
 from .pd_baseline import build
 from .prepare import export_model, pack
@@ -83,7 +84,7 @@ def rollout(plant, skill, commands, *, settle=30):
         frames.append((d.qpos.copy(), d.qvel.copy(), q))
         for _ in range(SUBSTEPS):
             d.qfrc_applied[6:] = np.clip(
-                80 * (q - d.qpos[7:]) - 3 * d.qvel[6:], -plant.effort, plant.effort
+                KP * (q - d.qpos[7:]) - KD * d.qvel[6:], -plant.effort, plant.effort
             )
             mj.mj_step(model, d)
             if not np.isfinite(d.qpos).all() or not np.isfinite(d.qvel).all():

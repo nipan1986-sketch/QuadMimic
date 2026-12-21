@@ -6,6 +6,7 @@ from dataclasses import asdict
 
 import numpy as np
 
+from .contract import FUTURE, HISTORY, HZ, PROFILE
 from .features import examples
 from .gait import OUT, PROFILES, ROBOTS
 from .skills import clips
@@ -17,10 +18,19 @@ def train(robot, device, steps, skills=False, agility_run=None):
 
     torch.set_num_threads(1)
     root = (OUT.with_name("skills") if skills else OUT) / robot
+    if robot in PROFILE["joint_order"]:
+        from .catalog import load
+
+        cfg = load(robot)
+        names = [n for leg in PROFILE["joint_order"][robot] for n in cfg.legs[leg][:3]]
+    else:
+        names = None
     inputs = []
     for split, name, _ in clips(skills):
         if split == "train":
             with np.load(root / split / (name + ".npz"), allow_pickle=False) as clip:
+                if names and list(clip["names"]) != names:
+                    raise ValueError("Training reference joint order mismatch")
                 inputs.append(examples(clip))
     if agility_run is not None:
         from .agility import SKILLS
@@ -37,7 +47,7 @@ def train(robot, device, steps, skills=False, agility_run=None):
             names = base["names"]
         for name in SKILLS:
             with np.load(refs / (name + ".npz"), allow_pickle=False) as clip:
-                if clip["fps"] != 50 or not np.array_equal(clip["names"], names):
+                if clip["fps"] != HZ or not np.array_equal(clip["names"], names):
                     raise ValueError("Reference order or rate changed")
                 inputs.extend([examples(clip)] * 4)
         root = refs / "runs" / agility_run
@@ -46,11 +56,13 @@ def train(robot, device, steps, skills=False, agility_run=None):
     torch.manual_seed(31)
     cfg = PolicyCfg(
         nj=12,
-        goal_dim=340,
+        history=HISTORY,
+        goal_dim=34 * FUTURE,
         encoder_hidden=(384, 256),
         decoder_hidden=(256, 192),
         latent_dim=48,
-        goal_term_scale=(1.0, 5.0, 1.0, 2.0, 1.0, 2.5),
+        obs_term_scale=tuple(PROFILE["history_divisors"]),
+        goal_term_scale=tuple(PROFILE["goal_divisors"]),
     )
     model = Policy(cfg).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=0.002, weight_decay=1e-5)

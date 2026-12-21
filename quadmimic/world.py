@@ -11,6 +11,7 @@ from time import perf_counter
 import numpy as np
 
 from .catalog import ROOT, load
+from .contract import FUTURE, HISTORY, PROFILE
 from .features import HOME, SCALE, examples
 from .pd_baseline import build
 from .prepare import export_model, pack
@@ -142,6 +143,13 @@ def train(args, run):
     cfg = TrainConfig(robot=args.robot, run_name=run.name, log_root=run.parent, seed=args.seed)
     cfg.data.npz_dir = folder / "train"
     cfg.policy = PolicyCfg(**state["config"]["policy"])
+    if (
+        list(cfg.policy.obs_term_scale) != PROFILE["history_divisors"]
+        or list(cfg.policy.goal_term_scale) != PROFILE["goal_divisors"]
+        or cfg.policy.history != HISTORY
+        or cfg.policy.goal_dim != FUTURE * 34
+    ):
+        raise ValueError("Warm start violates the tracking profile")
     cfg.env.num_envs = args.envs
     cfg.wm_trainer.batch_size = args.envs // 2
     cfg.policy_trainer.batch_size = args.envs

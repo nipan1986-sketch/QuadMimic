@@ -1,0 +1,70 @@
+{
+  "profile": "quadmimic-tracking-v1",
+  "scope": "simulation-only",
+  "policy_hz": 50,
+  "physics_hz": 500,
+  "simulation_pd": {
+    "kp": 80,
+    "kd": 3
+  },
+  "action_scale": 0.25,
+  "home_per_leg": [
+    0,
+    0.8,
+    -1.5
+  ],
+  "joint_order": {
+    "ffr_aegis_ultra": [
+      "FL",
+      "FR",
+      "RR",
+      "RL"
+    ],
+    "go2": [
+      "FL",
+      "FR",
+      "RL",
+      "RR"
+    ]
+  },
+  "joint_types": [
+    "abad",
+    "hip",
+    "knee"
+  ],
+  "history_frames": 10,
+  "goal_frames": 10,
+  "history_terms": [
+    "q_minus_home",
+    "dq",
+    "body_gyro",
+    "gravity_body",
+    "previous_raw_action"
+  ],
+  "goal_terms": [
+    "q_minus_home",
+    "dq",
+    "gravity_body",
+    "body_gyro",
+    "heading_velocity",
+    "base_height"
+  ],
+  "history_divisors": [
+    1,
+    5,
+    2,
+    1,
+    1
+  ],
+  "goal_divisors": [
+    1,
+    5,
+    1,
+    2,
+    1,
+    2.5
+  ],
+  "normalization": "inside_onnx",
+  "history_layout": "term_major_oldest_first_repeat_first",
+  "goal_layout": "frame_major_current_first_repeat_last"
+}

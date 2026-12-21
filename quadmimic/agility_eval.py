@@ -9,20 +9,20 @@ import numpy as np
 
 from .agility import SKILLS, rollout
 from .catalog import load
+from .contract import sha as digest
 from .features import goals
 from .gait import OUT, Plant, SimulationFault
 from .gait_eval import evaluate, tracker
 from .pd_baseline import build
-from .world import digest
 
 ROBOT = "ffr_aegis_ultra"
 
 
-def trial(net, model, cfg, skill, seed):
+def trial(net, model, cfg, skill, seed, *, references=None):
     plant = Plant(model, cfg)
     d = plant.data
     track = tracker(net)
-    with np.load(OUT.with_name("agility") / (skill + ".npz")) as c:
+    with np.load((references or OUT.with_name("agility")) / (skill + ".npz")) as c:
         goal = goals(c["qpos"], c["qvel"])
         if skill != "jump":
             d.qpos[:] = c["qpos"][0]
@@ -32,7 +32,7 @@ def trial(net, model, cfg, skill, seed):
         d.qpos[7:] += rng.uniform(-0.01, 0.01, 12)
         d.qvel[:3] += rng.uniform(-0.03, 0.03, 3)
         d.qvel[3:6] += rng.uniform(-0.05, 0.05, 3)
-    with np.load(OUT.with_name("skills") / ROBOT / "holdout/walk.npz") as walk:
+    with np.load((references or OUT.with_name("skills") / ROBOT / "holdout") / "walk.npz") as walk:
         steps = goals(walk["qpos"], walk["qvel"])
     frames = []
 

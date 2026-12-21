@@ -1,17 +1,19 @@
 """External SuperMimic adapter. No pretrained weights or vendor runtime required."""
 import argparse
+import json
+import sys
 from dataclasses import replace
 from functools import partial
 from hashlib import sha256
-import json
-import sys
 
 import mujoco as mj
 import numpy as np
 
-from .catalog import ROOT, LEGS, MIRROR_LEG, FOOT_GEOM_REGEX, load
+from .catalog import FOOT_GEOM_REGEX, LEGS, MIRROR_LEG, ROOT, load
+from .contract import HZ, KD, KP, SUBSTEPS, policy_names
 
 ROBOTS = ("ffr_aegis_ultra", "go2")
+
 DATA = ROOT/"outputs"/"tracker"
 
 
@@ -20,7 +22,7 @@ def entity(domain_randomization, *, cfg, xml, height):
     from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
     actuators = tuple(
         BuiltinPositionActuatorCfg(target_names_expr=tuple(cfg.legs[l][i] for l in LEGS),
-                                   stiffness=80., damping=3., effort_limit=limit)
+                                   stiffness=KP, damping=KD, effort_limit=limit)
         for i, limit in enumerate(cfg.effort)
     )
     home = {cfg.legs[l][i]: cfg.home[i] for l in LEGS for i in range(3)}
@@ -60,7 +62,7 @@ def make_spec(name, *, data=DATA):
         tracked_bodies=tracked, foot_geom_regex=FOOT_GEOM_REGEX, stand_height=height,
         action_scale=cfg.action_scale, mirror_joint_perm=perm,
         mirror_joint_sign=tuple(-1. if indices[j][1] == 0 else 1. for j in joints),
-        mirror_body_map=mirror, sim=replace(ROVER_SPEC.sim, timestep=.002, decimation=10),
+        mirror_body_map=mirror, sim=replace(ROVER_SPEC.sim, timestep=1/(HZ*SUBSTEPS), decimation=SUBSTEPS),
         entity_cfg_fn=partial(entity, cfg=cfg, xml=xml, height=height),
     )
     spec.load_model()
@@ -82,6 +84,8 @@ def validate_inputs(folder, robot):
     manifest = json.loads((folder/"manifest.json").read_text())
     model = mj.MjModel.from_xml_path(str(folder/"model.xml"))
     joints = [model.joint(j).name for j in range(1, model.njnt)]
+    if robot in ROBOTS:
+        policy_names(load(robot), model)
     if set(joints) != set(load(robot).vendor_joint_names):
         raise ValueError("MJCF does not match robot")
     seen = set()
@@ -97,7 +101,7 @@ def validate_inputs(folder, robot):
                 raise ValueError(f"Modified or duplicate reference: {path.name}")
             seen.add(digest)
             with np.load(path, allow_pickle=False) as clip:
-                if list(clip["joint_names"]) != joints or clip["fps"] != 50:
+                if list(clip["joint_names"]) != joints or clip["fps"] != HZ:
                     raise ValueError(f"Wrong joint order or frequency: {path.name}")
     return manifest
 

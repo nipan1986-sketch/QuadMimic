@@ -10,6 +10,7 @@ import mujoco as mj
 import numpy as np
 
 from .catalog import LEGS, load
+from .contract import FUTURE, HISTORY, policy_names
 from .features import HOME, SCALE, flatten, goals, observation
 from .gait import OUT, PROFILES, RATE, ROBOTS, path_of, simulate
 from .pd_baseline import build
@@ -17,13 +18,13 @@ from .skills import clips
 
 
 def tracker(net):
-    history = deque(maxlen=10)
+    history = deque(maxlen=HISTORY)
     previous = np.zeros(12)
 
     def step(data, goal):
         current = observation(data.qpos, data.qvel, previous)
         if not history:
-            history.extend([current] * 9)
+            history.extend([current] * (HISTORY - 1))
         history.append(current)
         obs = flatten(np.stack(history))
         act = net.run(None, {"history": obs[None], "goal": goal[None]})[0][0]
@@ -110,6 +111,8 @@ def evaluate(name, seed=None, skills=False, *, candidate=None):
     folder = candidate if candidate is not None else references
     cfg = load(name)
     model, digest = build(cfg)
+    if name in ROBOTS:
+        policy_names(cfg, model)
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 1
     net = ort.InferenceSession(str(folder / "actor.onnx"), opts, providers=["CPUExecutionProvider"])
@@ -134,7 +137,7 @@ def evaluate(name, seed=None, skills=False, *, candidate=None):
         goal = goals(ref["qpos"], ref["qvel"])
         feet = foot_positions(model, cfg, ref["qpos"])
         record = {"reference": score(model, cfg, ref["qpos"], ref, feet)}
-        frozen = np.tile(goal[0, :34], (len(goal), 10))
+        frozen = np.tile(goal[0, :34], (len(goal), FUTURE))
         for label, actor in [
             ("zero", lambda i, d: HOME),
             ("frozen", controller(net, frozen)),

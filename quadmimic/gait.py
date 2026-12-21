@@ -8,12 +8,12 @@ import mujoco as mj
 import numpy as np
 
 from .catalog import LEGS, ROOT, load
+from .contract import HZ as RATE
+from .contract import KD, KP, SUBSTEPS
 from .demo import solve_feet
 from .pd_baseline import build
 from .sources import ensure_inputs
 
-RATE = 50
-SUBSTEPS = 10
 OUT = ROOT / "outputs" / "gait"
 ROBOTS = ("ffr_aegis_ultra", "go2")
 PROFILES = (*ROBOTS, "xg2", "l2f")
@@ -72,7 +72,7 @@ class Plant:
             mj.mj_forward(model, self.data)
             self.step(self.home, i)
 
-    def step(self, target, i, crouching=False, *, damping=3.0):
+    def step(self, target, i, crouching=False, *, damping=KD):
         model, d = self.model, self.data
         if (
             not np.isfinite(target).all()
@@ -84,7 +84,7 @@ class Plant:
             self.pending.append(target)
             self.applied = self.pending.popleft()
             d.qfrc_applied[6:] = np.clip(
-                80 * (self.applied - d.qpos[7:]) - damping * d.qvel[6:], -self.effort, self.effort
+                KP * (self.applied - d.qpos[7:]) - damping * d.qvel[6:], -self.effort, self.effort
             )
             mj.mj_step(model, d)
             if (

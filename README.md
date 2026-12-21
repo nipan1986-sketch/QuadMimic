@@ -1,13 +1,17 @@
-# QuadMimic
+# QuadMimic — One Policy, Many Skills.
 
-**One policy walks, jumps, lands and keeps walking.** Train motion-conditioned
-quadruped policies with SuperMimic, test terrain corrections with PPO, and
-measure both in closed-loop MuJoCo. One policy per robot, not shared weights
-across robots.
+An open-source motion learning framework for quadruped robots, from motion imitation to robust locomotion.
+
+**[Watch the 30-second demo](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-30s.mp4)** · [CPU replay guide](CPU.md) · [Tracking contract](configs/tracking.json)
+
+One Aegis ONNX actor walks, jumps, offers a paw and recovers from its side.
+The final split screen shows Aegis and Go2 following the same routine
+with **one policy per robot**, not shared weights. All footage is from
+closed-loop MuJoCo, not reference animation or hardware.
 
 [Open CPU notebook](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/main/quickstart.ipynb) · [Train the policy](M10.md) · [Compare results](M9.md) · [Stair challenge](M10.md#stair-challenge)
 
-![One Aegis ONNX policy recovering from its side and jumping between walking segments in MuJoCo](media/aegis-joint.gif)
+[![One Aegis ONNX policy recovering from its side and jumping between walking segments in MuJoCo](media/aegis-joint.gif)](media/quadmimic-30s.mp4)
 
 **M10 · Aegis simulation.** Two real-time excerpts from one 50 Hz ONNX actor.
 No physics or history reset within either sequence. Side recovery starts
@@ -16,7 +20,15 @@ passed. Hind-leg balance passed only 1/4. [Protocol and failures](M10.md).
 
 ### Try it without a GPU
 
-Generate and check the four **scripted references**, not the learned actor.
+**Learned replay:** the [CPU preview](CPU.md) uses ONNX Runtime and MuJoCo.
+The weights are pending distribution review. With your own local M10
+`skills10` and Go2 M3 outputs, install `onnx` and run
+`python -m quadmimic.bundle` to verify the recorded rollouts and build
+`outputs/QuadMimic-CPU.zip`. Extract before running. Use
+`python -m quadmimic.showcase --fetch` with the original M10 sequences,
+Pillow, a working MuJoCo render context and FFmpeg to render the cut.
+
+**No weights yet?** Generate and check the four **scripted references**, not the learned actor.
 From a checkout in a fresh Python 3.10 environment:
 
 ```sh
