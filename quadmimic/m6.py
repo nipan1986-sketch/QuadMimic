@@ -11,7 +11,14 @@ from .terrain import Terrain, get_lib
 
 DIR = OUT.with_name("m6")
 PROFILES = (*ROBOTS, "l2f", "l2_ultra")
-BRANCHES = {"shared": PROFILES, "point": PROFILES[:-1], "wheel": PROFILES[-1:]}
+BRANCHES = {"shared": PROFILES, "point": PROFILES[:-1], "wheel": PROFILES[-1:], "wheel_l2": ("l2",)}
+
+
+def embedding(branch):
+    # Keep the original four slots for old checkpoints. Standard L2 has its own branch.
+    return (*PROFILES[:-1], "l2") if branch == "wheel_l2" else PROFILES
+
+
 TRAIN = (
     ("flat", 0),
     ("slope", 5),
@@ -30,7 +37,7 @@ class Adapter:
 
     def __init__(self, name, lib):
         self.name = name
-        self.rolling = name == "l2_ultra"
+        self.rolling = name in wheel.WHEELED
         m = lib.model
         if self.rolling:
             self.feet = [m.body(l + "_FOOT_LINK").id for l in wheel.LEGS]
@@ -88,8 +95,8 @@ class Episode:
         self, robot, kind, size, seed, *, tracker=None, park_kp=wheel.PARK_KP, reflex=False
     ):
         terrain = Terrain(kind, size)
-        rolling = robot == "l2_ultra"
-        lib = wheel.chassis(terrain) if rolling else get_lib(robot, kind, size, tracker)
+        rolling = robot in wheel.WHEELED
+        lib = wheel.chassis(terrain, robot) if rolling else get_lib(robot, kind, size, tracker)
         self.model = lib.model
         self.terrain = terrain
         self.adapter = Adapter(robot, lib)
@@ -118,7 +125,8 @@ class Episode:
         self.tail = []
         self.reason = ""
         self.passed = False
-        self.code = np.eye(len(PROFILES))[PROFILES.index(robot)]
+        slots = embedding("wheel_l2" if robot == "l2" else "shared")
+        self.code = np.eye(len(slots))[slots.index(robot)]
         mj.mj_forward(self.model, self.data)
 
     def obs(self):

@@ -13,6 +13,10 @@ uses different names. The following mapping is based on wheel joints and sensor 
 | l2f | L2F (point foot) | genisom_l2 | 12 legs | 22.276969 kg |
 
 The panoramic model includes four fisheye links and front/rear AIRY links.
+The comparison film labels the standard model **L2W** (CLI `l2`) and
+keeps **L2W Ultra** (CLI `l2_ultra`) in the extended cut. The 16 moving
+joint origins match, but the URDF mass differs by 0.755102 kg. Do not
+substitute one checkpoint or evaluation result for the other.
 No distinct L2F_ULTRA model was identified in the pinned tree. The mass
 numbers are URDF sums, not measurements of a delivered unit.
 
@@ -26,7 +30,8 @@ numbers are URDF sums, not measurements of a delivered unit.
   It has no neural gait tracker, leg stepping or recovery policy. Use W/F to
   drive, S to reverse, A/D for moving arcs, Space to park, J/K to push and Q
   to exit. Commands latch until replaced, including when a key is released.
-- **L2 sport**: inspection only. No model is validated for hardware.
+- **L2 sport**: [separate rolling PPO smoke test](M6.md#m11-standard-l2-wheel-smoke-test).
+  No model is validated for hardware.
 
 ## Verify and preview
 

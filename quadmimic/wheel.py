@@ -1,4 +1,4 @@
-"""Genisom L2 Ultra: simulation-only rolling baseline, separate from point-foot ONNX."""
+"""Genisom L2 wheels: simulation-only rolling baseline, separate from point-foot ONNX."""
 
 import argparse
 import csv
@@ -30,9 +30,14 @@ COMMANDS = {
 }
 
 
+WHEELED = ("l2", "l2_ultra")
+
+
 class Chassis:
-    def __init__(self, terrain, visuals=False):
-        self.model, self.report = genisom.build("l2_ultra", visuals=visuals, terrain=terrain)
+    def __init__(self, terrain, visuals=False, *, robot="l2_ultra"):
+        if robot not in WHEELED:
+            raise ValueError("Expected a wheeled L2 profile")
+        self.model, self.report = genisom.build(robot, visuals=visuals, terrain=terrain)
         self.terrain = terrain
         m = self.model
         self.feet = {m.body(l + "_FOOT_LINK").id for l in LEGS}
@@ -50,10 +55,22 @@ class Chassis:
 
 
 class Rolling:
-    def __init__(self, lib, weights=None, delay_ms=0, *, residual=None, park_kp=PARK_KP):
+    def __init__(
+        self,
+        lib,
+        weights=None,
+        delay_ms=0,
+        *,
+        residual=None,
+        park_kp=PARK_KP,
+        gains=(110.0, 4.0, 0.85),
+    ):
         if delay_ms < 0 or delay_ms % 2:
             raise ValueError("Expected a nonnegative multiple of 2 ms")
         self.lib = lib
+        if np.shape(gains) != (3,) or not np.isfinite(gains).all() or min(gains) <= 0:
+            raise ValueError("Expected positive leg kp, leg kd and wheel kd")
+        self.leg_kp, self.leg_kd, self.wheel_kd = gains
         m = lib.model
         self.data = mj.MjData(m)
         self.data.qpos[:] = lib.home
@@ -113,8 +130,8 @@ class Rolling:
             target = self.pending.popleft()
             rate = d.qvel[lib.vel]
             torque = -rate
-            torque[:12] = 110 * (target[:12] - d.qpos[lib.pos]) - 4 * rate[:12]
-            torque[12:] = 0.85 * (target[12:] - rate[12:])
+            torque[:12] = self.leg_kp * (target[:12] - d.qpos[lib.pos]) - self.leg_kd * rate[:12]
+            torque[12:] = self.wheel_kd * (target[12:] - rate[12:])
             # Capture after the delayed stop arrives. No world-frame pose feedback.
             if target[12:].any():
                 self.park = None
@@ -146,8 +163,8 @@ class Rolling:
 
 
 @lru_cache(maxsize=8)
-def chassis(terrain):
-    return Chassis(terrain)
+def chassis(terrain, robot="l2_ultra"):
+    return Chassis(terrain, robot=robot)
 
 
 def trial(task):
@@ -259,7 +276,7 @@ def fit(pool, epochs, seed):
 def load_weights(lib, file=None):
     p = json.load(file) if file else json.loads((DIR / "policy.json").read_text())
     if (p.get("profile"), p.get("sha256"), p.get("order")) != (
-        "l2_ultra",
+        lib.report["profile"],
         lib.report["sha256"],
         lib.names,
     ):

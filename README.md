@@ -1,38 +1,59 @@
 # QuadMimic — One Policy, Many Skills.
 
-An open-source motion learning framework for quadruped robots, from motion imitation to robust locomotion.
+Train one motion tracker on a CPU. Watch it walk, turn, crouch, rise and
+offer a paw in MuJoCo. Then compare point feet and wheels under the same push.
 
-**[Watch the 30-second demo](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-30s.mp4)** · [CPU replay guide](CPU.md) · [Tracking contract](configs/tracking.json)
+**[Run in Colab](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.1.0/quickstart.ipynb)** · **[One ONNX, three robots](media/quadmimic-cpu.mp4)** · **[Feet vs wheels · 12 s](media/quadmimic-four.mp4)** · **[Aegis skills · 30 s](media/quadmimic-30s.mp4)**
 
-One Aegis ONNX actor walks, jumps, offers a paw and recovers from its side.
-The final split screen shows Aegis and Go2 following the same routine
-with **one policy per robot**, not shared weights. All footage is from
-closed-loop MuJoCo, not reference animation or hardware.
+[![Aegis, Go2, L2F and L2W climbing a 7-degree slope in four matched MuJoCo trials](media/quadmimic-four.1.png)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-four.mp4)
 
-[Open CPU notebook](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/main/quickstart.ipynb) · [Train the policy](M10.md) · [Compare results](M9.md) · [Stair challenge](M10.md#stair-challenge)
+**Four matched terrain trials.** The film above uses PPO corrections over
+profile-specific controllers, not the shared point-foot ONNX below.
+L2W is the standard wheel model. [Compare both wheel variants](M6.md#five-profile-film)
+or [inspect the four runs per scene](media/quadmimic-four.json). All footage
+is simulation, not hardware. [Model credits](MEDIA.md)
+
+### Try it without a GPU
+
+From this checkout in a fresh Python 3.10 environment:
+
+```sh
+python -m pip install -r requirements-quickstart.txt
+python -m quadmimic.quickstart --fetch
+```
+
+Open **`outputs/quickstart/preview.gif`**. The command downloads hash-checked
+robot assets, fits one small ONNX tracker on synthetic demonstrations from
+Aegis and Go2, and tests it on seven held-out motions per robot. The GIF shows
+the measured poses and foot loads, not the scripted targets. No pretrained
+weights, GPU, display server or FFmpeg needed.
+
+**Add L2F** with `--robot ffr_aegis_ultra go2 l2f` on the training command.
+All three robots contribute to the fit. They share the same actor but use
+their own motion references and joint maps. This is supervised tracking,
+not zero-shot transfer, PPO, or the jump and recovery policy.
+[Protocol and replay](QUICKSTART.md) · [147 flat-ground checks](results/quickstart-v0.1.0.csv) · [Release notes](RELEASES.md)
+
+| What you can explore | Where to start |
+|---|---|
+| **Five robot profiles** | Point feet: Aegis, Go2 and L2F. Wheels: [L2W](M6.md#m11-standard-l2-wheel-smoke-test) and [L2W Ultra](GENISOM.md). Each profile has its own asset and control contract. |
+| **Two training backends** | [SuperMimic](BACKENDS.md) learns reference tracking on point feet. [PPO](M6.md) trains terrain corrections for point feet and wheels. |
+| **Sim-to-real checks** | [Sweep command delay on CPU](DRIVE.md) and inspect torque saturation. Check [joint order, scaling and timing](configs/tracking.json) before interpreting a simulation score. |
+
+[Train the policy](M10.md) · [Compare results](M9.md) · [Stair challenge](M10.md#stair-challenge) · [CPU replay guide](CPU.md)
 
 [![One Aegis ONNX policy recovering from its side and jumping between walking segments in MuJoCo](media/aegis-joint.gif)](media/quadmimic-30s.mp4)
 
 **M10 · Aegis simulation.** Two real-time excerpts from one 50 Hz ONNX actor.
 No physics or history reset within either sequence. Side recovery starts
 already on the ground. Four resets per side and four walk-jump-walk resets
-passed. Hind-leg balance passed only 1/4. [Protocol and failures](M10.md).
+passed. [Full protocol and scope](M10.md).
 
-### Try it without a GPU
+### Separate Aegis experiments
 
-**Learned replay:** the [CPU preview](CPU.md) uses ONNX Runtime and MuJoCo.
-The weights are pending distribution review. With your own local M10
-`skills10` and Go2 M3 outputs, install `onnx` and run
-`python -m quadmimic.bundle` to verify the recorded rollouts and build
-`outputs/QuadMimic-CPU.zip`. Extract before running. Use
-`python -m quadmimic.showcase --fetch` with the original M10 sequences,
-Pillow, a working MuJoCo render context and FFmpeg to render the cut.
-
-**No weights yet?** Generate and check the four **scripted references**, not the learned actor.
-From a checkout in a fresh Python 3.10 environment:
+Generate scripted Aegis references and check their contact outcomes:
 
 ```sh
-python -m pip install -r requirements.txt
 python -m quadmimic.agility --fetch
 ```
 
@@ -40,10 +61,34 @@ Inspect `outputs/agility/report.json`. The command fetches pinned Aegis
 inputs and checks their hashes. Weights are not bundled. For a second run
 choose a fresh directory with `--out`.
 
+**How sensitive are jumps and side recoveries to command delay?** Run
+`python -m quadmimic.drive_eval --fetch` with the same CPU dependencies.
+It compares three scripted Aegis motions at 0, 8, 16, 24 and 32 ms
+and reports airborne time, settling time, torque saturation and joint speed.
+At 32 ms, jump airtime was unchanged but the clip ended with 40 ms less
+stable time. A binary pass alone misses that difference.
+[Read the results and reproduce the experiment](DRIVE.md).
+
+[![Three scripted Aegis simulations at 32 ms command delay, with settled time compared against zero delay](media/drive-lab.gif)](DRIVE.md)
+
+**M10/M3 replay:** the [separate CPU preview](CPU.md) uses ONNX Runtime and MuJoCo.
+The weights are pending distribution review. With your own local M10
+`skills10` and Go2 M3 outputs, install `onnx` and run
+`python -m quadmimic.bundle` to verify the recorded rollouts and build
+`outputs/QuadMimic-CPU.zip`. Extract before running. Use
+`python -m quadmimic.showcase --fetch` with the original M10 sequences,
+Pillow, a working MuJoCo render context and FFmpeg to render the cut.
+
 ### More robots
 
+[Five profiles, two terrain tests](media/quadmimic-five.mp4). Watch the same lateral push and stop
+request on a 7° incline and 32 mm ridges. These selected simulations use
+PPO corrections over profile-specific controllers, not one set of weights
+for five bodies. [Replay details](M6.md#five-profile-film) · [Run data](media/quadmimic-five.json)
+
 Aegis, Go2 and L2F learn to walk, turn, crouch, rise and offer a paw.
-L2 Ultra uses a separate wheel controller. [Backend guide](BACKENDS.md).
+L2 Ultra and standard L2 use separate wheel profiles.
+[Standard L2 PPO smoke test](M6.md#m11-standard-l2-wheel-smoke-test) · [Backend guide](BACKENDS.md).
 
 **Correction:** The earlier 20.952 kg point-foot experiment used a legacy
 XG2 asset, not the wheeled L2. None of its scores establish L2 performance.
@@ -61,8 +106,9 @@ PPO can now learn a correction on top of a frozen, evaluated SuperMimic
 tracker. Aegis passed 32/60 terrain trials versus 30/60 for the parent.
 The other profiles did not beat their respective best controls. A separate
 wheel parking experiment improved 10-degree stops from 1/12 to 5/12.
-Stairs remain unsolved. Four new Aegis simulation references are available
-to generate locally, not yet learned by the tracking policies.
+Stairs remain unsolved. M9 introduced four scripted Aegis references.
+[M10](M10.md) later trained an Aegis-only actor on them; the shared CPU
+tracker in this release does not train on these four motions.
 
 ### M8: Choose a training backend
 
@@ -73,7 +119,8 @@ with one of two backends, in the corresponding environment:
   M3 tracker through imagined trajectories. Aegis, Go2 and L2F each passed
   28/28 flat-ground checks before and after the first short run.
 - `--backend ppo`: train a terrain correction with RSL-RL and MuJoCo. Choose
-  `--branch shared`, `point` or `wheel`. L2 Ultra uses this path only.
+  `--branch shared`, `point`, `wheel` (L2 Ultra) or `wheel_l2` (standard L2).
+  Standard L2 is not in the original shared checkpoint.
 
 These are different workloads, not a speed comparison or interchangeable
 checkpoints. The default M3 actors are unchanged.
@@ -189,7 +236,7 @@ After [environment setup](WALK_TURN.md#setup), run both robots end to end:
 MUJOCO_GL=egl .venv/bin/python -m quadmimic.walk_turn --trainer ../supermimic-quadruped/.venv/bin/python --fetch --video
 ```
 
-### Quick start: CPU-only baseline
+### Earlier CPU baseline: in-place PD correction
 
 This earlier example fits a linear PD correction for a small in-place motion.
 It does not train the walking policies shown above.
@@ -240,7 +287,7 @@ tracker and world-model smoke test using SuperMimic. The table above is
 | --- | --- | ---: | --- |
 | FFR-Aegis-Ultra | Aegis | 15.186162 | Asset checks, CPU demo, M2 and M3 |
 | Legacy XG2 | Point-foot, unverified revision | 20.952104 | Historical simulation only, not SDK L2 |
-| Genisom L2 / L2 Ultra | Wheel-legged | 27.712 / 28.467 | Sport: inspection only; Ultra: rolling control and terrain pilot |
+| Genisom L2W / L2W Ultra | Wheel-legged | 27.712 / 28.467 | Standard: rolling PPO smoke test; Ultra: rolling control and terrain pilot |
 | Genisom L2F | Point-foot | 22.277 | M3, M4 and terrain pilot |
 | Unitree Go2 | go2_description | 16.087000 | Asset checks, CPU demo, M2 and M3 |
 

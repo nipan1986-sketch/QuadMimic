@@ -100,6 +100,13 @@ class SharedPolicyTests(unittest.TestCase):
             np.savez(p, **params)
             np.testing.assert_array_equal(Actor(p)(np.zeros(OBS)), np.zeros(ACT))
             self.assertEqual(Actor(p).profiles, PROFILES)
+            standard = p.with_name("standard.npz")
+            np.savez(standard, branch="wheel_l2", **(params | {"robots": (*PROFILES[:-1], "l2")}))
+            self.assertEqual(Actor(standard).profiles, ("l2",))
+            with self.assertRaisesRegex(ValueError, "does not support"):
+                Actor(standard).settings("l2_ultra")
+            with self.assertRaisesRegex(ValueError, "does not support"):
+                Actor(p).settings("l2")
             for branch, unsupported in [("point", "l2_ultra"), ("wheel", "go2")]:
                 path = p.with_name(branch + ".npz")
                 np.savez(path, branch=branch, **params)
@@ -107,6 +114,7 @@ class SharedPolicyTests(unittest.TestCase):
                     evaluate((unsupported, "flat", 0, 903001, path))
             for change in (
                 {"branch": "unknown"},
+                {"branch": "wheel_l2"},
                 {"robots": PROFILES[::-1]},
                 {"p5": np.zeros(12)},
                 {"inputs": np.full((2, OBS), np.nan)},

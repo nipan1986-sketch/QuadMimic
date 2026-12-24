@@ -54,7 +54,10 @@ class SimulationFault(ValueError):
 class Plant:
     """Shared 500 Hz plant. Delay applies to targets, not measured PD feedback."""
 
-    def __init__(self, model, cfg, delay_ms=0, terrain=None):
+    def __init__(self, model, cfg, delay_ms=0, terrain=None, *, drive=None):
+        if drive is not None and delay_ms:
+            raise ValueError("Use only the drive's delay")
+        self.drive = None
         if delay_ms < 0 or delay_ms % 2:
             raise ValueError("Delay must be a non-negative multiple of 2 ms")
         self.model = model
@@ -71,6 +74,23 @@ class Plant:
         for i in range(-25, 0):
             mj.mj_forward(model, self.data)
             self.step(self.home, i)
+        # All ablations start from the same settled plant. The drive starts at takeover.
+        self.drive = drive
+
+    def physics(self, target, substep, damping=KD):
+        d = self.data
+        if self.drive is not None:
+            if substep == 0:
+                self.drive.command(target)
+            self.applied, torque = self.drive.tick(d.qpos[7:], d.qvel[6:], self.effort)
+        else:
+            self.pending.append(target)
+            self.applied = self.pending.popleft()
+            torque = np.clip(
+                KP * (self.applied - d.qpos[7:]) - damping * d.qvel[6:], -self.effort, self.effort
+            )
+        d.qfrc_applied[6:] = torque
+        mj.mj_step(self.model, d)
 
     def step(self, target, i, crouching=False, *, damping=KD):
         model, d = self.model, self.data
@@ -80,13 +100,8 @@ class Plant:
             or np.any(target > model.jnt_range[1:, 1])
         ):
             raise SimulationFault(f"joint limit at {i}")
-        for _ in range(SUBSTEPS):
-            self.pending.append(target)
-            self.applied = self.pending.popleft()
-            d.qfrc_applied[6:] = np.clip(
-                KP * (self.applied - d.qpos[7:]) - damping * d.qvel[6:], -self.effort, self.effort
-            )
-            mj.mj_step(model, d)
+        for substep in range(SUBSTEPS):
+            self.physics(target, substep, damping)
             if (
                 not np.isfinite(d.qpos).all()
                 or d.qpos[2]
@@ -122,8 +137,8 @@ class Plant:
         return forces
 
 
-def simulate(model, cfg, n, controller, seed=None, *, low_window=None, contacts=None):
-    plant = Plant(model, cfg)
+def simulate(model, cfg, n, controller, seed=None, *, low_window=None, contacts=None, drive=None):
+    plant = Plant(model, cfg, drive=drive)
     d = plant.data
     if seed is not None:
         rng = np.random.default_rng(seed)

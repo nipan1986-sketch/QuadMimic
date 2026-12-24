@@ -35,11 +35,12 @@ def rollout(name, kind, size, seed, actor):
             return poses, sim
 
 
-def view(name, physics, stack):
+def view(name, physics, stack, *, studio=False):
     if name.startswith("l2"):
-        model = genisom.display_model(name, physics)
-        model.geom_size[model.geom("floor").id, :2] = 20
-        model.geom_rgba[model.geom("floor").id, :3] = [0.52, 0.59, 0.63]
+        model = genisom.display_model(name, physics, studio=studio)
+        model.geom_size[model.geom("floor").id, :2] = 0 if studio else 20
+        if not studio:
+            model.geom_rgba[model.geom("floor").id, :3] = [0.52, 0.59, 0.63]
     else:
         model = visuals(load(name), ".06 .46 .52" if name == "ffr_aegis_ultra" else ".12 .37 .81")
     if [model.joint(i).name for i in range(1, model.njnt)] != [
@@ -48,17 +49,24 @@ def view(name, physics, stack):
         raise ValueError("Playback order mismatch")
     data = mj.MjData(model)
     cam = mj.MjvCamera()
-    cam.azimuth, cam.elevation = 112, -14
+    cam.azimuth, cam.elevation = 112, -22 if studio else -14
     cam.distance = (0.9 if name.startswith("l2") else 0.78) / (
         2 * np.tan(np.deg2rad(model.vis.global_.fovy) / 2)
     )
     renderer = stack.enter_context(mj.Renderer(model, width=W, height=H))
 
-    def frame(q, sim):
+    def frame(q, sim=None):
         data.qpos[:] = q
         mj.mj_forward(model, data)
-        cam.lookat[:] = [q[0] + 0.10, q[1], q[2] * 0.73]
+        if sim is None:
+            cam.azimuth = -101
+            cam.lookat[:] = [q[0], q[1], 0.20]
+        else:
+            cam.azimuth = 112
+            cam.lookat[:] = [q[0] + (0.06 if studio else 0.10), q[1], q[2] * (0.7 if studio else 0.73)]
         renderer.update_scene(data, camera=cam)
+        if sim is None:
+            return Image.fromarray(renderer.render())
         scene = renderer.scene
         # Reuse only the fixed terrain transforms. Visual models never run physics.
         for i in range(sim.model.body_geomnum[0]):

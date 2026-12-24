@@ -88,6 +88,12 @@ def manifest(cfg, model, actor):
     return result
 
 
+def input_scales():
+    h = np.repeat(1 / np.array(PROFILE["history_divisors"]), np.array([12, 12, 3, 3, 12]) * HISTORY)
+    g = np.tile(np.repeat(1 / np.array(PROFILE["goal_divisors"]), [12, 12, 3, 3, 3, 1]), FUTURE)
+    return h.astype(np.float32), g.astype(np.float32)
+
+
 def check_graph(path):
     """Export time only. The CPU end user needs ONNX Runtime, not onnx."""
     import onnx
@@ -98,8 +104,7 @@ def check_graph(path):
         for item in graph.initializer
         if item.name in ("decoder.scale", "encoders.motion.scale")
     }
-    h = np.repeat(1 / np.array(PROFILE["history_divisors"]), np.array([12, 12, 3, 3, 12]) * HISTORY)
-    g = np.tile(np.repeat(1 / np.array(PROFILE["goal_divisors"]), [12, 12, 3, 3, 3, 1]), FUTURE)
+    h, g = input_scales()
     for name, expected in (("decoder.scale", h), ("encoders.motion.scale", g)):
         if name not in weights or not np.array_equal(weights[name], expected.astype(np.float32)):
             raise ValueError(f"Graph scales differ: {name}")

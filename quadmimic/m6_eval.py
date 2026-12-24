@@ -10,8 +10,9 @@ from pathlib import Path
 import numpy as np
 
 from .fusion import resolve
-from .m6 import ACT, BRANCHES, OBS, PROFILES, Episode
+from .m6 import ACT, BRANCHES, OBS, Episode, embedding
 from .terrain import TEST
+from .wheel import WHEELED
 
 
 class Actor:
@@ -19,11 +20,11 @@ class Actor:
 
     def __init__(self, path):
         with np.load(path, allow_pickle=False) as data:
-            if tuple(data["robots"]) != PROFILES:
-                raise ValueError("Unexpected embedding order")
             self.branch = str(data["branch"]) if "branch" in data else "shared"
             if self.branch not in BRANCHES:
                 raise ValueError("Unknown controller branch")
+            if tuple(data["robots"]) != embedding(self.branch):
+                raise ValueError("Unexpected embedding order")
             self.profiles = BRANCHES[self.branch]
             self.run = str(data["tracker_run"]) if "tracker_run" in data else ""
             self.hashes = (
@@ -35,7 +36,10 @@ class Actor:
             if (
                 self.park_kp not in (2.0, 6.0)
                 or (self.branch == "point" and self.park_kp != 2.0)
-                or (self.run and (not self.run.isidentifier() or self.branch == "wheel"))
+                or (
+                    self.run
+                    and (not self.run.isidentifier() or self.branch in ("wheel", "wheel_l2"))
+                )
             ):
                 raise ValueError("Invalid controller contract")
             self.reflex = bool(data["reflex"]) if "reflex" in data else False
@@ -78,7 +82,7 @@ def evaluate(task, *, controller=None, pitch_park=False):
     control = load_actor(controller) if controller else policy
     sim = Episode(robot, kind, size, seed, **(control.settings(robot) if control else {}))
     if pitch_park:
-        if robot != "l2_ultra":
+        if robot not in WHEELED:
             raise ValueError("Parking requires wheels")
         sim.sim.pitch_park = True
     total = 0.0
@@ -102,12 +106,12 @@ def evaluate(task, *, controller=None, pitch_park=False):
         "retractions": sim.adapter.impacts,
         "return": total,
         "tracker": (control.run if control and control.run else "m3")
-        if robot != "l2_ultra"
+        if robot not in WHEELED
         else "rolling",
         "park_kp": (
             sim.sim.latched_kp if pitch_park and sim.sim.park is not None else sim.sim.park_kp
         )
-        if robot == "l2_ultra"
+        if robot in WHEELED
         else "",
         "stop_span": float(np.linalg.norm(np.ptp(sim.tail, axis=0))) if len(sim.tail) == 20 else "",
         "friction": sim.friction,
@@ -120,9 +124,9 @@ def evaluate(task, *, controller=None, pitch_park=False):
 def compare(pool, checkpoint, seeds, out, *, wheel_probe=False, reference=None):
     profiles = load_actor(checkpoint).profiles
     if wheel_probe:
-        if "l2_ultra" not in profiles:
+        profiles = tuple(r for r in profiles if r in WHEELED)
+        if not profiles:
             raise ValueError("Wheel probe needs a wheel-capable checkpoint")
-        profiles = ("l2_ultra",)
     if reference and not set(profiles).issubset(load_actor(reference).profiles):
         raise ValueError("Reference does not support this branch")
     grid = (
@@ -165,7 +169,7 @@ if __name__ == "__main__":
     parser.add_argument("--first", type=int, default=910001)
     parser.add_argument("--count", type=int, default=12)
     parser.add_argument(
-        "--wheel-probe", action="store_true", help="Separate exploratory L2 Ultra grid"
+        "--wheel-probe", action="store_true", help="Separate exploratory L2 wheel grid"
     )
     args = parser.parse_args()
     if args.first < 900000 or args.count < 1:

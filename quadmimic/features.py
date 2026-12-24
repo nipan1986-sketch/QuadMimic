@@ -1,8 +1,29 @@
-"""SuperMimic motion interface for native-order, floating-base MuJoCo trajectories."""
+"""Tracking features for floating-base MuJoCo trajectories."""
+
+from dataclasses import dataclass
 
 import numpy as np
 
 from .contract import FUTURE, HISTORY, HOME, SCALE
+
+
+@dataclass(frozen=True)
+class JointOrder:
+    """Gather native joints into policy order. Never permute the floating base."""
+
+    joints: np.ndarray
+    qpos: np.ndarray
+    qvel: np.ndarray
+    native: np.ndarray
+
+    @classmethod
+    def from_indices(cls, indices):
+        order = np.asarray(indices)
+        if not np.issubdtype(order.dtype, np.integer) or not np.array_equal(
+            np.sort(order), np.arange(12)
+        ):
+            raise ValueError("Expected a permutation of 12 joint indices")
+        return cls(order, np.r_[0:7, order + 7], np.r_[0:6, order + 6], np.argsort(order))
 
 
 def gravity(q):

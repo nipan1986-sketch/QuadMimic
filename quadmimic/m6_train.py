@@ -11,7 +11,7 @@ from time import monotonic
 import numpy as np
 
 from .fusion import checked_tracker
-from .m6 import ACT, BRANCHES, DIR, PROFILES, TRAIN, Episode
+from .m6 import ACT, BRANCHES, DIR, TRAIN, Episode, embedding
 from .m6_eval import Actor
 from .world import digest
 
@@ -105,7 +105,7 @@ def workers(n, seed, branch, trackers, park_kp, stair_steps):
                     child,
                     profiles[i % len(profiles)],
                     seed + i,
-                    branch,
+                    "wheel" if branch == "wheel_l2" else branch,
                     trackers.get(profiles[i % len(profiles)]),
                     park_kp,
                     stair_steps,
@@ -233,7 +233,7 @@ def train(args, conns):
                     **arrays,
                     inputs=obs["state"].cpu().numpy(),
                     outputs=candidate.cpu().numpy(),
-                    robots=PROFILES,
+                    robots=embedding(args.branch),
                     branch=args.branch,
                     tracker_run=args.tracker_run,
                     tracker_hashes=json.dumps(args.tracker_hashes),
@@ -280,7 +280,7 @@ def main(argv=None):
         parser.error("Choose a new run name, not a path")
     count = len(BRANCHES[args.branch])
     if args.envs is None:
-        args.envs = {"shared": 16, "point": 12, "wheel": 8}[args.branch]
+        args.envs = {"shared": 16, "point": 12, "wheel": 8, "wheel_l2": 8}[args.branch]
     if (
         args.envs % count
         or args.envs * args.horizon % 4
@@ -289,7 +289,7 @@ def main(argv=None):
         parser.error(
             f"Use multiples of {count} workers, a rollout divisible by four, and positive counts"
         )
-    if (args.branch == "wheel" and args.tracker_run) or (
+    if (args.branch in ("wheel", "wheel_l2") and args.tracker_run) or (
         args.branch == "point" and args.park_kp != 2.0
     ):
         parser.error("Point trackers and wheel parking have distinct contracts")

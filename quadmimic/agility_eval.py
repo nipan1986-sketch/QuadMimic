@@ -18,8 +18,8 @@ from .pd_baseline import build
 ROBOT = "ffr_aegis_ultra"
 
 
-def trial(net, model, cfg, skill, seed, *, references=None):
-    plant = Plant(model, cfg)
+def trial(net, model, cfg, skill, seed, *, references=None, drive=None):
+    plant = Plant(model, cfg, drive=drive)
     d = plant.data
     track = tracker(net)
     with np.load((references or OUT.with_name("agility")) / (skill + ".npz")) as c:

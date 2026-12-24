@@ -77,9 +77,9 @@ def verify_probes(net, folder):
             )
 
 
-def run(net, model, cfg, folder, key):
+def run(net, model, cfg, folder, key, *, drive=None, seed=0):
     if key in EXTRA:
-        return trial(net, model, cfg, key, 0, references=folder)
+        return trial(net, model, cfg, key, seed, references=folder, drive=drive)
     with np.load(folder / f"{key}.npz") as clip:
         ref = clip["qpos"]
         windows = json.loads(str(clip["windows"]))
@@ -90,6 +90,8 @@ def run(net, model, cfg, folder, key):
         cfg,
         len(goal),
         controller(net, goal),
+        seed=seed or None,
+        drive=drive,
         low_window=windows.get("crouch"),
         contacts=contacts,
     )

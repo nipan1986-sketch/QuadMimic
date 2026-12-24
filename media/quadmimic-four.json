@@ -1,0 +1,94 @@
+{
+  "mujoco": "3.4.0",
+  "seed": 910001,
+  "hardware": false,
+  "layout": "four",
+  "residual_by_profile": {
+    "ffr_aegis_ultra": "shared",
+    "go2": "shared",
+    "l2f": "shared",
+    "l2": "l2"
+  },
+  "sha256": {
+    "shared": "d01949a62b2dd4bb2b5541dd570f7cafde7681737f9c575c62d47d63c8a54189",
+    "l2": "ebef1d60ff235573187bdf651b61f7f936d88b51f356c2e83e5ebd01dd6d78de"
+  },
+  "scenes": {
+    "7\u00b0 incline": {
+      "ffr_aegis_ultra": {
+        "dx_m": 2.0807002279260876,
+        "stop_span_m": 0.01439347176688792,
+        "delay_ms": 14,
+        "push_n": 14.655826807794227,
+        "onset_tick": 97,
+        "friction": 0.7214414909232229,
+        "passed": true
+      },
+      "go2": {
+        "dx_m": 1.4971410778537488,
+        "stop_span_m": 0.007575856464175857,
+        "delay_ms": 14,
+        "push_n": 14.655826807794227,
+        "onset_tick": 97,
+        "friction": 0.7214414909232229,
+        "passed": true
+      },
+      "l2f": {
+        "dx_m": 1.4424907954700117,
+        "stop_span_m": 0.005368226453549362,
+        "delay_ms": 14,
+        "push_n": 14.655826807794227,
+        "onset_tick": 97,
+        "friction": 0.7214414909232229,
+        "passed": true
+      },
+      "l2": {
+        "dx_m": 1.9321998568763585,
+        "stop_span_m": 0.008748849645399808,
+        "delay_ms": 14,
+        "push_n": 14.655826807794227,
+        "onset_tick": 97,
+        "friction": 0.7214414909232229,
+        "passed": true
+      }
+    },
+    "32 mm ridges": {
+      "ffr_aegis_ultra": {
+        "dx_m": 2.331873372155243,
+        "stop_span_m": 0.006966722009544067,
+        "delay_ms": 14,
+        "push_n": 14.655826807794227,
+        "onset_tick": 97,
+        "friction": 0.7214414909232229,
+        "passed": true
+      },
+      "go2": {
+        "dx_m": 2.456214278739017,
+        "stop_span_m": 0.0074952491864300795,
+        "delay_ms": 14,
+        "push_n": 14.655826807794227,
+        "onset_tick": 97,
+        "friction": 0.7214414909232229,
+        "passed": true
+      },
+      "l2f": {
+        "dx_m": 2.347826249456977,
+        "stop_span_m": 0.01268113109956964,
+        "delay_ms": 14,
+        "push_n": 14.655826807794227,
+        "onset_tick": 97,
+        "friction": 0.7214414909232229,
+        "passed": true
+      },
+      "l2": {
+        "dx_m": 2.1096659348312685,
+        "stop_span_m": 0.010066016131279486,
+        "delay_ms": 14,
+        "push_n": 14.655826807794227,
+        "onset_tick": 97,
+        "friction": 0.7214414909232229,
+        "passed": true
+      }
+    }
+  }
+}

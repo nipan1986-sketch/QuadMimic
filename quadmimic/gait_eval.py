@@ -17,25 +17,29 @@ from .pd_baseline import build
 from .skills import clips
 
 
-def tracker(net):
+def tracker(net, *, order=None):
     history = deque(maxlen=HISTORY)
     previous = np.zeros(12)
 
     def step(data, goal):
-        current = observation(data.qpos, data.qvel, previous)
+        q, v = data.qpos, data.qvel
+        if order is not None:
+            q, v = q[order.qpos], v[order.qvel]
+        current = observation(q, v, previous)
         if not history:
             history.extend([current] * (HISTORY - 1))
         history.append(current)
         obs = flatten(np.stack(history))
         act = net.run(None, {"history": obs[None], "goal": goal[None]})[0][0]
         previous[:] = act
-        return HOME + SCALE * act
+        target = HOME + SCALE * act
+        return target if order is None else target[order.native]
 
     return step
 
 
-def controller(net, goal):
-    track = tracker(net)
+def controller(net, goal, *, order=None):
+    track = tracker(net, order=order)
     return lambda i, data: track(data, goal[i])
 
 
@@ -104,6 +108,53 @@ def skill_metrics(model, cfg, q, ref, windows, loads):
     return stats, bool(passed)
 
 
+def compare(model, cfg, net, key, ref, windows, seed=None, *, order=None):
+    """Use the same zero, frozen-reference and live-tracking tests for both actor types."""
+    q, v = ref["qpos"], ref["qvel"]
+    if order is not None:
+        q, v = q[:, order.qpos], v[:, order.qvel]
+    goal = goals(q, v)
+    feet = foot_positions(model, cfg, ref["qpos"])
+    record = {"reference": score(model, cfg, ref["qpos"], ref, feet)}
+    frozen = np.tile(goal[0, :34], (len(goal), FUTURE))
+    for label, actor in [
+        ("zero", lambda i, d: HOME),
+        ("frozen", controller(net, frozen, order=order)),
+        ("actor", controller(net, goal, order=order)),
+    ]:
+        loads = [] if windows and label == "actor" else None
+        states, _ = simulate(
+            model, cfg, len(goal), actor, seed, low_window=windows.get("crouch"), contacts=loads
+        )
+        poses = np.stack([p for p, _ in states])
+        record[label] = score(model, cfg, poses, ref, feet)
+        if loads is not None:
+            record["skills"], record["skills_passed"] = skill_metrics(
+                model, cfg, poses, ref["qpos"], windows, np.asarray(loads)
+            )
+            record["windows"] = windows
+    a, b = record["actor"], record["zero"]
+    f = record["frozen"]
+    passed = (
+        a["xy_rmse_m"] < 0.25
+        and a["max_yaw_error_deg"] < 18
+        and a["joint_rmse_rad"] < min(0.1, b["joint_rmse_rad"] * 0.5)
+        and a["foot_rmse_m"] < min(0.03, b["foot_rmse_m"] * 0.5, f["foot_rmse_m"] * 0.5)
+        and (
+            a["xy_rmse_m"] < 0.05
+            if key in ("crouch", "offer")
+            else a["xy_rmse_m"] < f["xy_rmse_m"] * 0.5
+        )
+        and record.get("skills_passed", True)
+    )
+    if key == "walk":
+        passed &= a["dx_m"] > 1.5
+    elif key in ("left", "right"):
+        passed &= a["yaw_deg"] * (1 if key == "left" else -1) > 75
+    record["passed"] = bool(passed)
+    return record, poses, loads
+
+
 def evaluate(name, seed=None, skills=False, *, candidate=None):
     import onnxruntime as ort
 
@@ -134,50 +185,12 @@ def evaluate(name, seed=None, skills=False, *, candidate=None):
             raise ValueError(f"Invalid skill timing for {key}")
         if list(ref["names"]) != [model.joint(i).name for i in range(1, 13)]:
             raise ValueError("Wrong joint order")
-        goal = goals(ref["qpos"], ref["qvel"])
-        feet = foot_positions(model, cfg, ref["qpos"])
-        record = {"reference": score(model, cfg, ref["qpos"], ref, feet)}
-        frozen = np.tile(goal[0, :34], (len(goal), FUTURE))
-        for label, actor in [
-            ("zero", lambda i, d: HOME),
-            ("frozen", controller(net, frozen)),
-            ("actor", controller(net, goal)),
-        ]:
-            loads = [] if windows and label == "actor" else None
-            states, _ = simulate(
-                model, cfg, len(goal), actor, seed, low_window=windows.get("crouch"), contacts=loads
-            )
-            poses = np.stack([p for p, _ in states])
-            record[label] = score(model, cfg, poses, ref, feet)
-            if loads is not None:
-                record["skills"], record["skills_passed"] = skill_metrics(
-                    model, cfg, poses, ref["qpos"], windows, np.asarray(loads)
-                )
-                record["windows"] = windows
-            if label == "actor" and seed is None:
-                np.savez(folder / f"{key}_replay.npz", qpos=poses, reference=ref["qpos"])
-                record["replay_sha256"] = sha256(
-                    (folder / f"{key}_replay.npz").read_bytes()
-                ).hexdigest()
-        a, b = record["actor"], record["zero"]
-        f = record["frozen"]
-        passed = (
-            a["xy_rmse_m"] < 0.25
-            and a["max_yaw_error_deg"] < 18
-            and a["joint_rmse_rad"] < min(0.1, b["joint_rmse_rad"] * 0.5)
-            and a["foot_rmse_m"] < min(0.03, b["foot_rmse_m"] * 0.5, f["foot_rmse_m"] * 0.5)
-            and (
-                a["xy_rmse_m"] < 0.05
-                if key in ("crouch", "offer")
-                else a["xy_rmse_m"] < f["xy_rmse_m"] * 0.5
-            )
-            and record.get("skills_passed", True)
-        )
-        if key == "walk":
-            passed &= a["dx_m"] > 1.5
-        elif key in ("left", "right"):
-            passed &= a["yaw_deg"] * (1 if key == "left" else -1) > 75
-        record["passed"] = bool(passed)
+        record, poses, _ = compare(model, cfg, net, key, ref, windows, seed)
+        if seed is None:
+            replay = folder / f"{key}_replay.npz"
+            np.savez(replay, qpos=poses, reference=ref["qpos"])
+            record["replay_sha256"] = sha256(replay.read_bytes()).hexdigest()
+        a, passed = record["actor"], record["passed"]
         rows[key] = record
         print(name, key, passed, {k: round(v, 4) for k, v in a.items()}, flush=True)
     report = {

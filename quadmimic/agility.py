@@ -8,8 +8,7 @@ import mujoco as mj
 import numpy as np
 
 from .catalog import load
-from .contract import KD, KP
-from .gait import SUBSTEPS, Plant
+from .gait import SUBSTEPS, Plant, SimulationFault
 from .pd_baseline import build
 from .prepare import export_model, pack
 
@@ -80,15 +79,12 @@ def rollout(plant, skill, commands, *, settle=30):
     lo, hi = model.jnt_range[1:].T
     for tick, q in enumerate(commands):
         if not np.isfinite(q).all() or np.any(q < lo) or np.any(q > hi):
-            raise ValueError(f"{skill}: invalid reference at {tick}")
+            raise SimulationFault(f"{skill}: invalid reference at {tick}")
         frames.append((d.qpos.copy(), d.qvel.copy(), q))
-        for _ in range(SUBSTEPS):
-            d.qfrc_applied[6:] = np.clip(
-                KP * (q - d.qpos[7:]) - KD * d.qvel[6:], -plant.effort, plant.effort
-            )
-            mj.mj_step(model, d)
+        for substep in range(SUBSTEPS):
+            plant.physics(q, substep)
             if not np.isfinite(d.qpos).all() or not np.isfinite(d.qvel).all():
-                raise ValueError("nonfinite simulation")
+                raise SimulationFault("nonfinite simulation")
             support = set()
             # Loaded feet, not just proximity of collision shapes.
             loaded = set()
