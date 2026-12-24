@@ -1,4 +1,6 @@
 import json
+import re
+import runpy
 import tempfile
 import unittest
 from importlib.util import find_spec
@@ -16,6 +18,51 @@ from quadmimic.quickstart import export, fit, load_actor, run, training_rows, ve
 
 
 class SharedTrackerTests(unittest.TestCase):
+    def test_notebook_repairs_incomplete_sparse_checkout_before_install(self):
+        nb = json.loads((ROOT / "quickstart.ipynb").read_text())
+        setup = "".join(
+            next(c for c in nb["cells"] if c["cell_type"] == "code")["source"]
+        )
+        release = re.search(r'release = "(v[0-9.]+)"', setup).group(1)
+        self.assertIn(
+            f"blob/{release}/quickstart.ipynb", (ROOT / "README.md").read_text()
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cell = Path(tmp) / "notebook_setup.py"
+            cell.write_text(setup)
+            root = Path(tmp) / f"QuadMimic-{release}"
+            (root / ".git").mkdir(parents=True)
+            for name in ("quadmimic/quickstart.py", "configs/tracking.json"):
+                (root / name).parent.mkdir()
+                (root / name).touch()
+            commands = []
+
+            def run(cmd, *, cwd, check):
+                self.assertEqual(cwd, root)
+                self.assertTrue(check)
+                commands.append(cmd)
+                if cmd[:3] == ["git", "sparse-checkout", "set"]:
+                    (root / "requirements-quickstart.txt").touch()
+                    (root / "requirements.txt").touch()
+
+            with (
+                patch.object(Path, "cwd", return_value=Path(tmp)),
+                patch("subprocess.run", side_effect=run),
+            ):
+                runpy.run_path(str(cell))
+                self.assertEqual(
+                    commands[0], ["git", "sparse-checkout", "init", "--cone"]
+                )
+                self.assertEqual(
+                    commands[1],
+                    ["git", "sparse-checkout", "set", "quadmimic", "configs"],
+                )
+                self.assertIn("pip", commands[2])
+                commands.clear()
+                runpy.run_path(str(cell))
+                self.assertEqual(len(commands), 1)
+                self.assertIn("pip", commands[0])
+
     def test_joint_gather_preserves_base_and_previous_action(self):
         # Not self-inverse: interchanging the gather and its inverse must fail.
         idx = np.roll(np.arange(12), 3)

@@ -3,7 +3,7 @@
 Train one motion tracker on a CPU. Watch it walk, turn, crouch, rise and
 offer a paw in MuJoCo. Then compare point feet and wheels under the same push.
 
-**[Run in Colab](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.1.0/quickstart.ipynb)** · **[One ONNX, three robots](media/quadmimic-cpu.mp4)** · **[Feet vs wheels · 12 s](media/quadmimic-four.mp4)** · **[Aegis skills · 30 s](media/quadmimic-30s.mp4)**
+**[Run in Colab](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.1.1/quickstart.ipynb)** · **[One ONNX, three robots](media/quadmimic-cpu.mp4)** · **[Feet vs wheels · 12 s](media/quadmimic-four.mp4)** · **[Aegis skills · 30 s](media/quadmimic-30s.mp4)**
 
 [![Aegis, Go2, L2F and L2W climbing a 7-degree slope in four matched MuJoCo trials](media/quadmimic-four.1.png)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-four.mp4)
 

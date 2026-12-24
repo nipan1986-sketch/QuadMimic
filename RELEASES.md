@@ -1,10 +1,10 @@
-# QuadMimic v0.1.0 | One CPU tracker, three robots
+# QuadMimic v0.1.1 | One CPU tracker, three robots
 
 Fit one small ONNX policy from scratch and watch it walk, turn, crouch, rise
 and offer a paw in closed-loop MuJoCo. No GPU, private weights or robot
 connection required.
 
-[Run the notebook](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.1.0/quickstart.ipynb)
+[Run the notebook](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.1.1/quickstart.ipynb)
 or use a clean Python 3.10 environment from this checkout:
 
 ```sh
@@ -15,6 +15,10 @@ python -m quadmimic.quickstart --fetch
 Open the printed `preview.gif`. The default run trains on Aegis and Go2.
 For all three point-foot profiles, add `--robot ffr_aegis_ultra go2 l2f`.
 Use `--replay` with the output folder to evaluate the same local actor again.
+
+**Patch note:** v0.1.1 fixes notebook startup on Git 2.34, where a sparse
+checkout could omit the requirements files. The tracker, videos and
+evaluation records are unchanged from v0.1.0.
 
 ## What was tested
 
