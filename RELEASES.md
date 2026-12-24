@@ -1,4 +1,30 @@
-# QuadMimic v0.1.1 | One CPU tracker, three robots
+# QuadMimic v0.2.0 | One tracker learns to jump and get up
+
+Watch [Aegis, Go2 and L2F side by side](https://github.com/nipan1986-sketch/QuadMimic/blob/v0.2.0/media/quadmimic-agility.mp4).
+One 40 KB ONNX model follows robot-specific references for walking, turning,
+jumping, rising from either side, crouching, and offering a paw. Each
+sequence starts independently. Simulation only.
+
+Enable **agility** in [Colab](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.2.0/quickstart.ipynb)
+or, in a fresh Python 3.10 checkout:
+
+```sh
+python -m pip install -r requirements-quickstart.txt
+python -m quadmimic.quickstart --fetch --agility
+```
+
+The example trains on all three profiles, exports one model, runs 30 nominal
+checks and produces four headless GIFs. Omit `--agility` to keep the two-robot
+walking example. No external training weights or GPU are needed.
+
+The [protocol and per-case data](https://github.com/nipan1986-sketch/QuadMimic/blob/v0.2.0/AGILITY.md)
+cover 210 reset checks and two 72-case interpolation grids. All passed for
+this one fit. Aegis and Go2 straight-line XY errors increased versus the
+earlier three-body fit. These are not hardware trials, autonomous fall
+detection, or zero-shot robot transfer. The terrain and scripted delay
+experiments use other controllers.
+
+## QuadMimic v0.1.1 | One CPU tracker, three robots
 
 Fit one small ONNX policy from scratch and watch it walk, turn, crouch, rise
 and offer a paw in closed-loop MuJoCo. No GPU, private weights or robot

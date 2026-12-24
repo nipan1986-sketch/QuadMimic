@@ -40,15 +40,29 @@ def phase(windows, i):
 
 
 class Panel:
-    def __init__(self, folder, model, cfg):
-        with np.load(folder / f"{cfg.name}.npz", allow_pickle=False) as clip:
+    def __init__(self, folder, model, cfg, transition=None):
+        suffix = f"_{transition}" if transition else ""
+        self.transition = transition
+        with np.load(folder / f"{cfg.name}{suffix}.npz", allow_pickle=False) as clip:
             self.q = clip["qpos"]
-            self.loads = clip["loads"]
-            self.windows = json.loads(str(clip["windows"]))
-            if int(clip["fps"]) != HZ or self.loads.shape != (len(self.q), 4):
-                raise ValueError(
-                    "Expected one set of four contact loads per policy step"
-                )
+            if (
+                int(clip["fps"]) != HZ
+                or self.q.shape[1:] != (19,)
+                or not np.isfinite(self.q).all()
+            ):
+                raise ValueError("Invalid motion replay")
+            if transition:
+                self.loads = None
+                walk, motion = int(clip["walk_frames"]), int(clip["motion_frames"])
+                start = walk if transition == "jump" else 0
+                self.windows = (start, start + motion)
+                if min(motion, walk) < 1 or len(self.q) != start + motion + walk:
+                    raise ValueError("Incomplete transition")
+            else:
+                self.loads = clip["loads"]
+                self.windows = json.loads(str(clip["windows"]))
+                if self.loads.shape != (len(self.q), 4):
+                    raise ValueError("Expected four foot loads per policy step")
         self.name, self.color = NAMES[cfg.name]
         self.model = model
         self.data = mj.MjData(model)
@@ -57,6 +71,20 @@ class Panel:
             [model.joint(n).id for n in cfg.vendor_joint_names]
         ).reshape(4, 3)
         self.feet = [model.body(cfg.legs[leg][3]).id for leg in LEGS]
+
+    def label(self, i):
+        if not self.transition:
+            return phase(self.windows, i)
+        start, end = self.windows
+        if i < start:
+            return "Approach"
+        if i >= end:
+            return "Walk away"
+        return {
+            "jump": "Jump and settle",
+            "recover_left": "Left recovery",
+            "recover_right": "Right recovery",
+        }[self.transition]
 
     def frame(self, i):
         d = self.data
@@ -96,7 +124,7 @@ class Panel:
         joints = [[project(p) for p in leg] for leg in d.xanchor[self.joints]]
         feet = [project(p) for p in d.xpos[self.feet]]
         # qpos[i] is the state before action i; loads[i] follow that action.
-        loads = self.loads[i - 1] if i else np.zeros(4)
+        loads = self.loads[i - 1] if i and self.loads is not None else np.zeros(4)
 
         def leg(k, far):
             hip, thigh, knee = joints[k]
@@ -122,6 +150,19 @@ class Panel:
             leg(k, False)
 
         draw.rectangle((0, HEIGHT - 38, WIDTH, HEIGHT), fill=INK)
+        if self.transition:
+            # The agility rollouts record poses, not per-foot loads.
+            draw.text((14, HEIGHT - 27), "Base height", font=font(15), fill="white")
+            points = list(
+                zip(
+                    np.linspace(118, WIDTH - 12, len(self.q)),
+                    HEIGHT - 5 - self.q[:, 2] * 58,
+                )
+            )
+            draw.line(points, fill="#526477", width=2)
+            draw.line(points[: i + 1], fill=MINT, width=2)
+            dot(points[i], 3, "white")
+            return image
         draw.text(
             (14, HEIGHT - 27),
             "Foot load > 1 N" if i else "First sample",
@@ -135,8 +176,10 @@ class Panel:
         return image
 
 
-def render(folder, robots):
-    panels = [Panel(folder, model, cfg) for model, cfg, _ in robots.values()]
+def render(folder, robots, transition=None):
+    panels = [
+        Panel(folder, model, cfg, transition) for model, cfg, _ in robots.values()
+    ]
     n, windows = len(panels[0].q), panels[0].windows
     if any(len(p.q) != n or p.windows != windows for p in panels):
         raise ValueError("Robot timelines do not match")
@@ -156,7 +199,7 @@ def render(folder, robots):
             )
         draw.text(
             (width - 14, 13),
-            f"{phase(windows, i)}     {i / HZ:.2f} s",
+            f"{panels[0].label(i)}     {i / HZ:.2f} s",
             font=font(20),
             fill="white",
             anchor="ra",
@@ -169,7 +212,7 @@ def render(folder, robots):
         frames.append(canvas.convert("P", palette=Image.Palette.ADAPTIVE, colors=96))
     durations = [round(1000 * min(STRIDE, n - i) / HZ) for i in range(0, n, STRIDE)]
     frames[0].save(
-        folder / "preview.gif",
+        folder / f"{transition or 'preview'}.gif",
         save_all=True,
         append_images=frames[1:],
         duration=durations,

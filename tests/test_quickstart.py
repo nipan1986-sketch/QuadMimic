@@ -10,14 +10,88 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from quadmimic.catalog import JOINT_NAMES, ROOT
-from quadmimic.contract import HOME, SCALE, input_scales, sha
+from quadmimic.agility import generate, side_state
+from quadmimic.agility_probe import GRIDS
+from quadmimic.catalog import JOINT_NAMES, ROOT, load
+from quadmimic.contract import HOME, HZ, PROFILE, SCALE, SUBSTEPS, input_scales, sha
 from quadmimic.features import JointOrder
+from quadmimic.gait import Plant
 from quadmimic.gait_eval import tracker
-from quadmimic.quickstart import export, fit, load_actor, run, training_rows, verify_run
+from quadmimic.pd_baseline import build
+from quadmimic.quickstart import (
+    TEST_VARIATION,
+    TRAIN_VARIATIONS,
+    TRANSITIONS,
+    export,
+    fit,
+    load_actor,
+    prepare_profile,
+    run,
+    training_rows,
+    verify_run,
+)
 
 
 class SharedTrackerTests(unittest.TestCase):
+    def test_probe_uses_distinct_interpolation_points_and_resets(self):
+        variations = {*TRAIN_VARIATIONS, TEST_VARIATION}
+        previous = set()
+        for values, seeds in GRIDS.values():
+            self.assertTrue(variations.isdisjoint(values))
+            self.assertTrue(previous.isdisjoint(seeds))
+            self.assertTrue(
+                all(min(TRAIN_VARIATIONS) < v < max(TRAIN_VARIATIONS) for v in values)
+            )
+            self.assertEqual(len(set(seeds)), len(seeds))
+            variations.update(values)
+            previous.update(seeds)
+
+    def test_recovery_starts_loaded_still_and_on_the_specified_side(self):
+        cfg = load("ffr_aegis_ultra")
+        model, _ = build(cfg)
+        plant = Plant(model, cfg)
+        d = plant.data
+        skill = "recover_left"
+        record, clip = generate(model, cfg, skill, variation=TEST_VARIATION)
+        self.assertTrue(record["passed"])
+        d.qpos[:] = clip["qpos"][0]
+        d.qvel[:] = clip["qvel"][0]
+        time_before = d.time
+        self.assertTrue(side_state(plant, skill)["side_start"])
+        self.assertFalse(side_state(plant, "recover_right")["side_start"])
+        self.assertEqual(time_before, d.time)
+        np.testing.assert_array_equal(d.qpos, clip["qpos"][0])
+        np.testing.assert_array_equal(d.qvel, clip["qvel"][0])
+        d.qvel[0] = 0.3
+        self.assertFalse(side_state(plant, skill)["side_start"])
+        d.qvel[:] = 0
+        d.qpos[2] += 1.0
+        self.assertFalse(side_state(plant, skill)["side_start"])
+
+    def test_agility_split_and_go2_extension(self):
+        cfg = load("go2")
+        model, _ = build(cfg)
+        self.assertNotIn(TEST_VARIATION, TRAIN_VARIATIONS)
+        for v in (*TRAIN_VARIATIONS, TEST_VARIATION):
+            record, clip = generate(model, cfg, "jump", variation=v)
+            self.assertTrue(record["passed"], record)
+            self.assertTrue((clip["target"][:, 2::3] < model.jnt_range[3::3, 1]).all())
+        sample = {k: clip[k] for k in ("qpos", "qvel", "target")}
+        with (
+            patch("quadmimic.quickstart.clips", return_value=[]),
+            patch("quadmimic.quickstart.reference_clip", return_value=sample) as author,
+        ):
+            names = [
+                k
+                for k, _ in training_rows(
+                    model, cfg, JointOrder.from_indices(range(12)), agility=True
+                )
+            ]
+        self.assertEqual(len(names), len(TRANSITIONS) * len(TRAIN_VARIATIONS))
+        self.assertEqual(
+            {c.args[3] for c in author.call_args_list}, set(TRAIN_VARIATIONS)
+        )
+
     def test_notebook_repairs_incomplete_sparse_checkout_before_install(self):
         nb = json.loads((ROOT / "quickstart.ipynb").read_text())
         setup = "".join(
@@ -123,6 +197,18 @@ class SharedTrackerTests(unittest.TestCase):
                 observed.append(out)
             self.assertGreater(np.linalg.norm(observed[0] - observed[1]), 0.01)
 
+    def test_replay_rejects_different_model_and_joint_layout(self):
+        name = "ffr_aegis_ultra"
+        *_, identity = prepare_profile(name)
+        for field in ("native_joints", "policy_from_native", "urdf_sha256"):
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, "URDF or joint"),
+            ):
+                prepare_profile(
+                    name, previous={**identity, field: identity[field][::-1]}
+                )
+
     def test_replay_rejects_changed_actor_and_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -132,12 +218,20 @@ class SharedTrackerTests(unittest.TestCase):
                 "actor_sha256": sha(path),
                 "robots": {"go2": {}},
                 "canonical_joints": list(JOINT_NAMES),
+                "policy_hz": HZ,
+                "physics_hz": HZ * SUBSTEPS,
+                "simulation_pd": PROFILE["simulation_pd"],
                 "hardware_deployment_authorized": False,
                 "tracking_config_sha256": sha(ROOT / "configs/tracking.json"),
             }
             report = folder / "report.json"
             report.write_text(json.dumps(info))
             self.assertEqual(verify_run(folder), info)
+            for key in ("policy_hz", "physics_hz", "simulation_pd"):
+                report.write_text(json.dumps({**info, key: None}))
+                with self.assertRaises(ValueError):
+                    verify_run(folder)
+            report.write_text(json.dumps(info))
             path.write_bytes(b"changed")
             with self.assertRaises(ValueError):
                 verify_run(folder)

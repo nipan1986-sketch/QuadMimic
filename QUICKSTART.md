@@ -1,5 +1,8 @@
 # One CPU tracker, multiple point-foot robots
 
+This is the original seven-motion fit. For the three-profile jump and
+side recovery example use [the optional agility protocol](AGILITY.md).
+
 [![Same ONNX, three robots offering a paw in MuJoCo](media/quadmimic-cpu.png)](media/quadmimic-cpu.mp4)
 
 **Simulation only.** The [13.88 s film](media/quadmimic-cpu.mp4) follows a held-out

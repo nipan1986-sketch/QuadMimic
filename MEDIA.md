@@ -1,5 +1,10 @@
 # Simulation films: sources and scope
 
+The [30-second agility film](media/quadmimic-agility.mp4) shows three
+independently started trials with the same CPU actor on three point-foot
+profiles. The [eight-second preview](media/quadmimic-agility.gif) samples
+all three at playback speed. [Frame, model and evaluation details](AGILITY.md).
+
 The [four-panel film](media/quadmimic-four.mp4) and [extended film](media/quadmimic-five.mp4)
 show two selected MuJoCo scenarios at one seed, not a hardware test or an
 estimate of reliability. The four-panel film uses standard L2W, not L2W Ultra.

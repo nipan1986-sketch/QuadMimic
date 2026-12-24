@@ -61,6 +61,7 @@ class Plant:
         if delay_ms < 0 or delay_ms % 2:
             raise ValueError("Delay must be a non-negative multiple of 2 ms")
         self.model = model
+        self.cfg = cfg
         self.data = mj.MjData(model)
         self.feet = [model.body(cfg.legs[l][3]).id for l in LEGS]
         self.terrain = terrain

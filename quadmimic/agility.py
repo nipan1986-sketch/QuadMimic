@@ -1,4 +1,4 @@
-"""Simulation-only Aegis reference authoring. Never imported by a controller."""
+"""Simulation-only point-foot reference authoring and contact checks."""
 
 import argparse
 import json
@@ -13,34 +13,54 @@ from .pd_baseline import build
 from .prepare import export_model, pack
 
 SKILLS = ("recover_left", "recover_right", "jump", "hind_hold")
+SHARED_SETTLE = 50
 
 
 def pose(hip, knee, abad=0.0):
     return np.tile([abad, hip, knee], 4)
 
 
-def targets(skill, plant):
+def targets(skill, plant, *, variation=None):
+    """Keep the historical M10 references intact unless a shared variant is requested."""
     d = plant.data
     home = plant.home
     d.qvel[:] = 0
+    start = home
+    if variation is not None and (not np.isfinite(variation) or abs(variation) > 1):
+        raise ValueError("Expected a motion variation in [-1, 1]")
     if skill.startswith("recover"):
         sign = 1 if skill == "recover_right" else -1
         d.qpos[3:7] = [2**-0.5, sign * 2**-0.5, 0, 0]
-        # Settle on the side for 0.6 s before the roll starts.
         d.qpos[2] = 0.25
+        settle, finish = 30, 45
         folded = pose(2.65, -2.63, 0.44 * sign)
+        if variation is not None:
+            settle, finish = SHARED_SETTLE, 70
+            d.qpos[2] = 0.235
+            # Without abduction the L2F rolls onto its back while settling.
+            if plant.cfg.name == "l2f":
+                start = pose(0.8, -1.5, 0.19 * sign)
+            d.qpos[7:] = start
+            folded[1::3] += 0.05 * variation
         segments = [
-            (30, home),
+            (settle, start),
             (20, folded),
             (25, folded),
             (25, pose(1.3, -2.57, 0.45 * sign)),
             (25, home),
-            (45, home),
+            (finish, home),
         ]
     elif skill == "jump":
         extension = pose(0.45, -0.8)
         extension[[1, 4]] = 0.75
-        segments = [(30, pose(1.1, -2.1)), (10, extension), (8, home), (90, home)]
+        if variation is not None:
+            # The original -0.8 rad extension is outside the Go2 knee window.
+            extension[2::3] = -1.0 + 0.055 * variation
+            extension[[1, 4]] += 0.02 * variation
+        segments = [
+            (30, pose(1.1, -2.1)), (10, extension), (8, home),
+            (90 if variation is None else 95, home),
+        ]
     elif skill == "hind_hold":
         # Start in balance; this is NOT a learned transition onto the hind feet.
         x = 1.1
@@ -58,16 +78,44 @@ def targets(skill, plant):
         return
     else:
         raise ValueError(skill)
-    prev = home
+    prev = start
     for n, end in segments:
         for i in range(n):
             yield prev + (end - prev) * (0.5 - 0.5 * np.cos(np.pi * (i + 1) / n))
         prev = end
 
 
-def generate(model, cfg, skill):
+def generate(model, cfg, skill, *, variation=None):
     plant = Plant(model, cfg)
-    return rollout(plant, skill, targets(skill, plant))
+    return rollout(
+        plant, skill, targets(skill, plant, variation=variation),
+        settle=30 if variation is None else SHARED_SETTLE,
+    )
+
+
+def side_state(plant, skill):
+    """Measure the reset before the first recovery action, without advancing the plant."""
+    model = plant.model
+    state = mj.MjData(model)
+    state.qpos[:] = plant.data.qpos
+    state.qvel[:] = plant.data.qvel
+    state.qfrc_applied[:] = plant.data.qfrc_applied
+    mj.mj_forward(model, state)
+    normal = []
+    wrench = np.empty(6)
+    for i, c in enumerate(state.contact):
+        if min(c.geom1, c.geom2) < plant.surface_count and c.efc_address >= 0:
+            mj.mj_contactForce(model, state, i, wrench)
+            normal.append(float(wrench[0]))
+    sign = 1 if skill == "recover_right" else -1
+    tilt = float(sign * state.xmat[1, 7])
+    speed = float(np.linalg.norm(state.qvel[:6]))
+    return {
+        "side_start": max(normal, default=0) > 1 and tilt > 0.94 and speed < 0.25,
+        "start_normal_n": sum(normal),
+        "start_side_alignment": tilt,
+        "start_base_speed_norm": speed,
+    }
 
 
 def rollout(plant, skill, commands, *, settle=30):
@@ -75,11 +123,14 @@ def rollout(plant, skill, commands, *, settle=30):
     d = plant.data
     frames = []
     air = hold = stable = longest_air = longest_hold = 0
-    side_start = nonfoot = False
+    start = {"side_start": False}
+    nonfoot = False
     lo, hi = model.jnt_range[1:].T
     for tick, q in enumerate(commands):
         if not np.isfinite(q).all() or np.any(q < lo) or np.any(q > hi):
             raise SimulationFault(f"{skill}: invalid reference at {tick}")
+        if skill.startswith("recover") and tick == settle:
+            start = side_state(plant, skill)
         frames.append((d.qpos.copy(), d.qvel.copy(), q))
         for substep in range(SUBSTEPS):
             plant.physics(q, substep)
@@ -95,13 +146,6 @@ def rollout(plant, skill, commands, *, settle=30):
                     mj.mj_contactForce(model, d, i, wrench)
                     if wrench[0] > 1:
                         loaded.add(int(model.geom_bodyid[max(c.geom1, c.geom2)]))
-            if (
-                tick == settle - 1
-                and loaded
-                and abs(d.xmat[1, 7]) > 0.94
-                and np.linalg.norm(d.qvel[:6]) < 0.25
-            ):
-                side_start = True
             if not skill.startswith("recover") or tick >= settle + 95:
                 nonfoot |= bool(support.difference(plant.feet))
             air = air + 1 if not support and d.qpos[2] > 0.36 else 0
@@ -119,19 +163,17 @@ def rollout(plant, skill, commands, *, settle=30):
             still = d.xmat[1, 8] > 0.98 and d.qpos[2] > 0.28 and np.linalg.norm(d.qvel[:6]) < 0.12
             stable = stable + 1 if still and loaded == set(plant.feet) else 0
     dt = model.opt.timestep
-    if skill.startswith("recover") and not settle:
-        side_start = bool(abs(frames[0][0][4]) > 0.6)
     passed = {
         "jump": longest_air * dt >= 0.06 and stable * dt >= 0.3,
         "hind_hold": longest_hold * dt >= 0.8,
-    }.get(skill, side_start and stable * dt >= 0.3)
+    }.get(skill, start["side_start"] and stable * dt >= 0.3)
     if skill.startswith("recover"):
         frames = frames[settle:]
     arrays = {k: np.stack(v) for k, v in zip(("qpos", "qvel", "target"), zip(*frames))}
     report = {
         "skill": skill,
         "passed": bool(passed and not nonfoot),
-        "side_start": side_start,
+        **start,
         "air_s": longest_air * dt,
         "hind_s": longest_hold * dt,
         "stable_end_s": stable * dt,

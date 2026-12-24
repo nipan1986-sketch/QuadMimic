@@ -19,21 +19,38 @@ ROBOT = "ffr_aegis_ultra"
 
 
 def trial(net, model, cfg, skill, seed, *, references=None, drive=None):
+    path = (references or OUT.with_name("agility")) / (skill + ".npz")
+    walk = (references or OUT.with_name("skills") / ROBOT / "holdout") / "walk.npz"
+    with np.load(path) as clip, np.load(walk) as steps:
+        # Historical M10 reports use 0 for the nominal start.
+        row, frames = sequence_trial(
+            net, model, cfg, skill, seed or None, clip, steps, drive=drive,
+        )
+        row["seed"] = seed
+        return row, frames
+
+
+def sequence_trial(net, model, cfg, skill, seed, clip, walk, *, order=None, drive=None):
+    """Keep the same plant, tracking history and actor through each transition."""
+    def reference(c):
+        q, v = c["qpos"], c["qvel"]
+        if order is not None:
+            q, v = q[:, order.qpos], v[:, order.qvel]
+        return goals(q, v)
+
     plant = Plant(model, cfg, drive=drive)
     d = plant.data
-    track = tracker(net)
-    with np.load((references or OUT.with_name("agility")) / (skill + ".npz")) as c:
-        goal = goals(c["qpos"], c["qvel"])
-        if skill != "jump":
-            d.qpos[:] = c["qpos"][0]
-            d.qvel[:] = c["qvel"][0]
-    if seed:
+    track = tracker(net, order=order)
+    goal = reference(clip)
+    if skill != "jump":
+        d.qpos[:] = clip["qpos"][0]
+        d.qvel[:] = clip["qvel"][0]
+    if seed is not None:
         rng = np.random.default_rng(seed)
         d.qpos[7:] += rng.uniform(-0.01, 0.01, 12)
         d.qvel[:3] += rng.uniform(-0.03, 0.03, 3)
         d.qvel[3:6] += rng.uniform(-0.05, 0.05, 3)
-    with np.load((references or OUT.with_name("skills") / ROBOT / "holdout") / "walk.npz") as walk:
-        steps = goals(walk["qpos"], walk["qvel"])
+    steps = reference(walk)
     frames = []
 
     def walk_once():
@@ -53,8 +70,8 @@ def trial(net, model, cfg, skill, seed, *, references=None, drive=None):
     try:
         if skill == "jump":
             report["before_m"] = walk_once()
-        metrics, clip = rollout(plant, skill, commands(), settle=0)
-        frames.extend(clip["qpos"])
+        metrics, attempt = rollout(plant, skill, commands(), settle=0)
+        frames.extend(attempt["qpos"])
         report.update(metrics)
         if skill != "hind_hold" and report["passed"]:
             report["after_m"] = walk_once()
