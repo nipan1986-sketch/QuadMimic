@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuadMimic | One Policy, Many Skills</title>
+<meta name="description" content="Explore one 40 KB motion tracker across Aegis, Go2 and L2F in MuJoCo. Reproduce the experiment on CPU.">
+<meta property="og:title" content="QuadMimic | One Policy, Many Skills">
+<meta property="og:description" content="Three quadrupeds, one ONNX tracker. Explore jump, recovery and paw offer in 3D.">
+<meta property="og:image" content="https://nipan1986-sketch.github.io/QuadMimic/preview.png">
+<meta name="theme-color" content="#ffffff">
+<style>/* styles */</style>
+</head>
+<body>
+<header><div class="wrap nav">
+<a class="brand" href="#lab" aria-label="QuadMimic home">
+<svg aria-hidden="true" width="40" height="32" viewBox="0 0 40 32" fill="currentColor">
+<path d="M2 5h26l-4 7H10l5 6-7 11H1l7-11-6-7zM31 5h6l-6 11 5 13h-7l-5-13zM15 14h7l-4 8h-2l2-4z"/>
+</svg>QuadMimic</a>
+<nav><a class="active" href="#lab">Motion lab</a><a href="#benchmarks">Benchmarks</a><a href="#quickstart">Quickstart</a></nav>
+<div class="actions"><a class="git" href="https://github.com/nipan1986-sketch/QuadMimic" aria-label="QuadMimic on GitHub"><i data-lucide="github"></i><span>GitHub</span><i data-lucide="arrow-up-right"></i></a>
+<a class="cta" href="https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.2.1/quickstart.ipynb"><i data-lucide="notebook"></i>Run in Colab</a></div>
+</div></header>
+<main>
+<section id="lab">
+<div class="intro">
+<h1>One Policy, <span>Many Skills.</span></h1>
+<p>One 40 KB ONNX tracker. Three quadrupeds. Trained on CPU.</p>
+</div>
+<div id="skills" class="interactive" role="group" aria-label="Motion">
+<button data-skill="walk"><i data-lucide="footprints"></i>Walk</button>
+<button data-skill="jump" aria-pressed="true"><i data-lucide="arrow-up-from-line"></i>Jump</button>
+<button data-skill="recover"><i data-lucide="rotate-ccw"></i>Recovery</button>
+<button data-skill="crouch"><i data-lucide="chevrons-down"></i>Crouch</button>
+<button data-skill="paw"><i data-lucide="hand"></i>Paw offer</button>
+</div>
+<div id="viewer" class="interactive">
+<div class="wrap controls"><div class="tag"><b></b>MuJoCo replay</div>
+<div class="tools">
+<button id="camera" aria-label="Reset camera" title="Reset camera"><i data-lucide="orbit"></i></button>
+<button id="expand" aria-label="Expand view" title="Expand view"><i data-lucide="maximize"></i></button>
+</div></div>
+<div id="stage"><canvas id="world" aria-label="Interactive 3D replay of recorded robot poses" tabindex="0"></canvas></div>
+<div id="labels" class="wrap"><div><b>Aegis</b><span></span></div><div><b>Go2</b><span></span></div><div><b>L2F</b><span></span></div></div>
+<div class="wrap player">
+<button id="play" title="Pause" aria-label="Pause"><i data-lucide="pause"></i></button>
+<button id="restart" aria-label="Restart motion" title="Restart motion"><i data-lucide="rotate-ccw"></i></button>
+<span id="elapsed"></span><input type="range" min="0" step="1" value="0" aria-label="Simulation frame" id="timeline"><span id="duration"></span>
+<select id="speed" aria-label="Playback speed" title="Playback speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
+<button id="loop" aria-pressed="true" title="Loop motion" aria-label="Loop motion"><i data-lucide="repeat"></i></button>
+</div>
+</div>
+<div class="wrap" id="fallback" hidden><video controls muted playsinline poster="preview.png" src="replay.mp4" preload="none"></video></div>
+<noscript><style>.interactive{display:none}</style><a href="replay.mp4">Watch the 30-second MuJoCo film</a></noscript>
+</section>
+<section id="benchmarks"><div class="wrap">
+<div class="kicker">01 / Evaluation</div>
+<div class="heading"><h2>Benchmark results</h2><a href="https://github.com/nipan1986-sketch/QuadMimic/blob/v0.2.1/results/quickstart-agility.csv">All 210 checks <i data-lucide="arrow-up-right"></i></a></div>
+<p>One fit across all three robots, each with its own motion references and joint map. Ten motions per robot, each tested from one nominal and six perturbed starts.</p>
+<table>
+<thead><tr><th>Robot</th><th>Jump air time</th><th>After left recovery</th><th>After right recovery</th><th>Passed</th></tr></thead>
+<tbody>
+<tr><th>Aegis</th><td>196 ms</td><td>1.90 m</td><td>1.88 m</td><td>70 / 70</td></tr>
+<tr><th>Go2</th><td>242 ms</td><td>1.73 m</td><td>1.87 m</td><td>70 / 70</td></tr>
+<tr><th>L2F</th><td>170 ms</td><td>1.57 m</td><td>1.61 m</td><td>70 / 70</td></tr>
+</tbody></table>
+<p class="note">Times and distances are nominal. Distances cover four seconds of walking after recovery. The 3D viewer uses simplified bodies and recorded poses from separate flat-ground simulations. Recovery starts on the ground. No hardware trial or zero-shot transfer is implied.</p>
+<div class="links"><a href="replay.mp4"><i data-lucide="film"></i>Original film</a><a href="https://github.com/nipan1986-sketch/QuadMimic/blob/v0.2.1/AGILITY.md">Trial protocol <i data-lucide="arrow-up-right"></i></a><a href="https://github.com/nipan1986-sketch/QuadMimic/blob/v0.2.1/MEDIA.md">Model credits <i data-lucide="arrow-up-right"></i></a></div>
+</div></section>
+<section id="quickstart"><div class="wrap">
+<div class="kicker">02 / Quickstart</div>
+<div class="heading"><h2>Train your own tracker</h2><a href="https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.2.1/quickstart.ipynb">Open Colab <i data-lucide="arrow-up-right"></i></a></div>
+<p>In a clean Linux environment with Python 3.10, train from synthetic demonstrations, export one ONNX model, run 30 nominal checks and render four GIFs. No GPU or pretrained weights required.</p>
+<div class="shell"><button title="Copy commands" aria-label="Copy commands" id="copy"><i data-lucide="copy"></i></button>
+<pre><code>git clone --depth 1 --branch v0.2.1 https://github.com/nipan1986-sketch/QuadMimic.git
+cd QuadMimic
+python -m pip install -r requirements-quickstart.txt
+python -m quadmimic.quickstart --fetch --agility</code></pre></div>
+<p class="note">This example uses supervised imitation. The separate <a href="https://github.com/nipan1986-sketch/QuadMimic/blob/v0.2.1/BACKENDS.md">SuperMimic and PPO experiments</a> have their own dependencies and training budgets.</p>
+</div></section>
+</main>
+<footer class="wrap"><b>QuadMimic</b><a href="credits.txt">Third-party notices</a><a href="https://github.com/nipan1986-sketch/QuadMimic">GitHub <i data-lucide="arrow-up-right"></i></a></footer>
+<script>/* lab */</script>
+</body></html>

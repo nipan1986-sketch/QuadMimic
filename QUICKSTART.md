@@ -27,7 +27,7 @@ marks feet loaded above 1 N at the last physics substep before the shown pose.
 It needs no GPU, desktop, FFmpeg or pre-existing weights. The [notebook](quickstart.ipynb)
 also displays the GIF inline.
 
-The default fits **one actor on Aegis and Go2** and evaluates seven held-out
+The CLI default fits **one actor on Aegis and Go2** and evaluates seven held-out
 clips per robot. In one Linux run with a fresh environment, no pip cache, no
 display and no GPU, setup took 22 s and asset fetching, fitting, evaluation
 and GIF generation took 79 s. This excludes cloning the repository. Network
@@ -91,6 +91,9 @@ x (nominal + 6 perturbed resets) = **147 distinct checks**. Reset seeds change
 initial joint positions and base velocities, not the terrain or the training
 data. These are development checks on flat ground for one fit, not 147
 independent training runs, a hardware success rate or zero-shot transfer.
+
+The v0.2.1 Colab notebook starts in three-robot agility mode. Uncheck
+`agility` to reproduce the smaller CLI example on this page.
 
 ## Optional studio rendering
 

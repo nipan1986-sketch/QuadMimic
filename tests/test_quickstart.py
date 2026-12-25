@@ -1,6 +1,7 @@
 import json
 import re
 import runpy
+import sys
 import tempfile
 import unittest
 from importlib.util import find_spec
@@ -91,6 +92,19 @@ class SharedTrackerTests(unittest.TestCase):
         self.assertEqual(
             {c.args[3] for c in author.call_args_list}, set(TRAIN_VARIATIONS)
         )
+
+    def test_colab_defaults_to_three_robot_jump(self):
+        cells = json.loads((ROOT / "quickstart.ipynb").read_text())["cells"]
+        training = "".join(cells[2]["source"]).split("subprocess.run(cmd")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            scope = {"Path": Path, "sys": sys}
+            with patch("tempfile.mkdtemp", return_value=tmp):
+                exec(training, scope)
+            self.assertIn("--agility", scope["cmd"])
+            self.assertEqual(scope["robots"], ["ffr_aegis_ultra", "go2", "l2f"])
+            scope["tracker"] = {"agility": True}
+            exec("".join(cells[4]["source"]).split("from IPython")[0], scope)
+            self.assertEqual(scope["requested"], "jump")
 
     def test_notebook_repairs_incomplete_sparse_checkout_before_install(self):
         nb = json.loads((ROOT / "quickstart.ipynb").read_text())

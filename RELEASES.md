@@ -1,4 +1,25 @@
-# QuadMimic v0.2.0 | One tracker learns to jump and get up
+# QuadMimic v0.2.1 | Explore one CPU tracker across three robots
+
+[Explore in 3D](https://nipan1986-sketch.github.io/QuadMimic/) · [Run in Colab](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.2.1/quickstart.ipynb) · [Watch 30 seconds](https://github.com/nipan1986-sketch/QuadMimic/blob/v0.2.1/media/quadmimic-agility.mp4)
+
+Fit a 40 KB reference-conditioned ONNX tracker for Aegis, Go2 and L2F. No
+GPU or external weights required. Choose **Run all** in the notebook for
+three robots, 30 nominal checks and four GIFs. The smaller command-line
+walking example is unchanged.
+
+The new **Motion lab** replays measured MuJoCo poses with orbit controls,
+frame seeking and slow motion. Its schematic robot shells are not vendor
+meshes. The viewer is a replay, not inference in the browser.
+For offline playback, extract `QuadMimic-Lab-v0.2.1.zip` from the release
+assets and open `index.html` in a WebGL 2 browser. No Python install required.
+
+The [210 recorded checks](https://github.com/nipan1986-sketch/QuadMimic/blob/v0.2.1/AGILITY.md)
+are ten motion checks on three robots at seven initial conditions each.
+All robots contributed training examples. These flat-ground simulations
+start separately, including recovery from a side-lying pose. No new policy,
+hardware validation or zero-shot transfer is claimed in this patch.
+
+## QuadMimic v0.2.0 | One tracker learns to jump and get up
 
 Watch [Aegis, Go2 and L2F side by side](https://github.com/nipan1986-sketch/QuadMimic/blob/v0.2.0/media/quadmimic-agility.mp4).
 One 40 KB ONNX model follows robot-specific references for walking, turning,

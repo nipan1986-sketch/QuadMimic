@@ -22,7 +22,7 @@ python -m pip install -r requirements-quickstart.txt
 python -m quadmimic.quickstart --fetch --agility --out outputs/agility-cpu
 ```
 
-Or enable **agility** in [Colab](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.2.0/quickstart.ipynb).
+Or select **Run all** in [Colab](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.2.1/quickstart.ipynb).
 Use the replay selector to switch views without retraining. The final
 command delay experiment in the notebook is **scripted** and separate.
 

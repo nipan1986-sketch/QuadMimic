@@ -1,16 +1,17 @@
 # QuadMimic — One Policy, Many Skills.
 
-Train **one ONNX tracker for Aegis, Go2 and L2F** on a CPU. See how each
-robot lands a jump, gets up from its side and walks away in MuJoCo.
+Train **one 40 KB ONNX tracker for Aegis, Go2 and L2F** on a CPU.
+Watch three different quadrupeds jump, recover from their sides and offer a paw in MuJoCo.
 
-**[Run in Colab](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.2.0/quickstart.ipynb)** · **[Watch 30 seconds](media/quadmimic-agility.mp4)** · **[Reproduce the trials](AGILITY.md)** · **[Feet vs wheels](media/quadmimic-four.mp4)**
+**[Explore in 3D](https://nipan1986-sketch.github.io/QuadMimic/)** · **[Run in Colab](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/v0.2.1/quickstart.ipynb)** · **[Watch 30 seconds](media/quadmimic-agility.mp4)** · **[210 simulation checks](AGILITY.md)** · **[Feet vs wheels](media/quadmimic-four.mp4)**
 
 [![Aegis, Go2 and L2F share one tracker across three separately started simulations: jump, side recovery and paw offer](media/quadmimic-agility.gif)](https://github.com/nipan1986-sketch/QuadMimic/raw/refs/heads/main/media/quadmimic-agility.mp4)
 
 **Same weights, separate starts.** The three robots share one reference-conditioned
 policy. Each contributes training data and uses its own joint map and motion
 references. Recovery starts on the ground. The clips are flat-ground simulations,
-not an unplanned fall or a hardware test. [Model credits](MEDIA.md)
+not an unplanned fall or a hardware test. The [browser viewer](site/README.md)
+replays recorded poses with simplified bodies. [Model credits](MEDIA.md)
 
 ### Try it without a GPU
 
@@ -22,8 +23,8 @@ python -m quadmimic.quickstart --fetch --agility
 ```
 
 Open **`jump.gif`**, **`recover_left.gif`**, **`recover_right.gif`** or
-**`preview.gif`** in the printed output folder. In Colab, enable **agility**
-and run all cells. The command fetches pinned public assets, fits a 40 KB
+**`preview.gif`** in the printed output folder. In Colab, choose **Run all**
+with the defaults. The command fetches pinned public assets, fits a 40 KB
 affine model from synthetic demonstrations and runs 30 nominal checks.
 The GIFs show the resulting poses, not scripted target animations.
 No pretrained weights, GPU, display server or FFmpeg needed.
