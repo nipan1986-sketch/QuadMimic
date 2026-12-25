@@ -39,6 +39,7 @@ The CPU examples use supervised imitation, not the two RL backends below.
 | **Five robot profiles** | Point feet: Aegis, Go2 and L2F. Wheels: [L2W](M6.md#m11-standard-l2-wheel-smoke-test) and [L2W Ultra](GENISOM.md). Each profile has its own asset and control contract. |
 | **Two training backends** | [SuperMimic](BACKENDS.md) learns reference tracking on point feet. [PPO](M6.md) trains terrain corrections for point feet and wheels. |
 | **Sim-to-real checks** | [Sweep command delay on CPU](DRIVE.md) and inspect torque saturation. Check [joint order, scaling and timing](configs/tracking.json) before interpreting a simulation score. |
+| **System Identification Lab** | [Can you recover a hidden 10 ms delay?](SYSID.md) Fit a suspended Aegis, Go2 or L2F in MuJoCo. Test on unseen commands using synthetic data or your own CSVs. |
 
 [Train the policy](M10.md) · [Compare results](M9.md) · [Stair challenge](M10.md#stair-challenge) · [CPU replay guide](CPU.md)
 

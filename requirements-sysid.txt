@@ -1,0 +1,3 @@
+-r requirements.txt
+cmaes==0.11.1
+matplotlib>=3.7,<4
