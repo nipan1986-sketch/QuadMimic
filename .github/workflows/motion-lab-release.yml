@@ -1,34 +1,43 @@
 name: Publish Motion Lab release
 
 on:
+  workflow_dispatch:
   push:
-    tags: ['v0.2.1']
+    branches: [main]
+    paths: ['.github/workflows/motion-lab-release.yml']
 
 permissions: {}
 
 jobs:
   release:
-    if: github.repository == 'nipan1986-sketch/QuadMimic'
+    if: github.repository == 'nipan1986-sketch/QuadMimic' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency: publish-motion-lab-v0.2.1
+    env:
+      RELEASE_TAG: v0.2.1
+      RELEASE_COMMIT: 06587c99e7e34989eb8988afe00192ef4c35eaba
     permissions:
       contents: write
     steps:
       - name: Build the offline lab from the public release tag
         run: |
-          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
-          test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
+          git clone --depth 1 --branch "$RELEASE_TAG" "https://github.com/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
           npm --prefix site ci --ignore-scripts --no-fund --no-audit
           npm --prefix site run build
-          zip -j "QuadMimic-Lab-$GITHUB_REF_NAME.zip" site/dist/{index.html,credits.txt,preview.png,replay.mp4}
-          unzip -t "QuadMimic-Lab-$GITHUB_REF_NAME.zip"
+          zip -j "QuadMimic-Lab-$RELEASE_TAG.zip" site/dist/{index.html,credits.txt,preview.png,replay.mp4}
+          unzip -t "QuadMimic-Lab-$RELEASE_TAG.zip"
           sha256sum QuadMimic-Lab-*.zip > SHA256SUMS
           awk '/^## / {exit} NR>1 {print}' RELEASES.md > notes.md
-          grep -Fq "blob/$GITHUB_REF_NAME/quickstart.ipynb" notes.md
+          grep -Fq "blob/$RELEASE_TAG/quickstart.ipynb" notes.md
       - name: Attach lab and checksums to the verified tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"; then
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$(head -n 1 RELEASES.md | cut -c 3-)" --notes-file notes.md \
-            "QuadMimic-Lab-$GITHUB_REF_NAME.zip" SHA256SUMS
+            "QuadMimic-Lab-$RELEASE_TAG.zip" SHA256SUMS
