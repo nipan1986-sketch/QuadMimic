@@ -14,6 +14,8 @@ from .pd_baseline import robot_spec
 from .sources import ensure_inputs
 from .sysid import DT, Parameters, Replay, Rig, Trial, filtered, fit
 
+SYNTHETIC_PLANT = Parameters((.13, .26, .10), (.12, .18, .09), (.004, .006, .003), 5)
+
 
 def build_rig(robot, fetch, **drive):
     cfg = load(robot)
@@ -133,7 +135,7 @@ def main():
     truth = None
     train, holdout = args.train_csv, args.holdout_csv
     if train is None:
-        truth = Parameters((.13, .26, .10), (.12, .18, .09), (.004, .006, .003), 5)
+        truth = SYNTHETIC_PLANT
         train, holdout = args.out/"train.csv", args.out/"holdout.csv"
         for path in (train, holdout):
             trial = synthetic(rig, load(args.robot).home, truth, path == holdout)

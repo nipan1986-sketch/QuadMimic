@@ -1,5 +1,10 @@
 # Simulation films: sources and scope
 
+The [Aegis](media/m16-aegis.mp4) and [Go2](media/m16-go2.mp4) M16 films
+each show the reference and two CPU trackers on a single held-out route
+(reset 101, 10 ms command delay plus filtering). The running errors refer
+to that trial, not the aggregate results. [Protocol and data](ROBUST_MOTION.md).
+
 The [30-second agility film](media/quadmimic-agility.mp4) shows three
 independently started trials with the same CPU actor on three point-foot
 profiles. The [eight-second preview](media/quadmimic-agility.gif) samples

@@ -11,7 +11,6 @@ from pathlib import Path
 
 import mujoco as mj
 import numpy as np
-import trimesh
 from PIL import Image, ImageDraw, ImageFont
 
 from .catalog import load
@@ -49,6 +48,9 @@ def visuals(cfg, color):
                 if path.suffix == ".dae":
                     shape = OUT / (path.stem + ".stl")
                     if not shape.exists():
+                        import trimesh
+
+                        OUT.mkdir(parents=True, exist_ok=True)
                         trimesh.load(path, force="mesh").export(shape)
                 meshes[path.name] = "mesh" + str(len(meshes))
                 ET.SubElement(assets, "mesh", name=meshes[path.name], file=str(shape))

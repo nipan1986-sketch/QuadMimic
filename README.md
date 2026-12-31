@@ -40,6 +40,7 @@ The CPU examples use supervised imitation, not the two RL backends below.
 | **Two training backends** | [SuperMimic](BACKENDS.md) learns reference tracking on point feet. [PPO](M6.md) trains terrain corrections for point feet and wheels. |
 | **Sim-to-real checks** | [Sweep command delay on CPU](DRIVE.md) and inspect torque saturation. Check [joint order, scaling and timing](configs/tracking.json) before interpreting a simulation score. |
 | **System Identification Lab** | [Can you recover a hidden 10 ms delay?](SYSID.md) Fit a suspended Aegis, Go2 or L2F in MuJoCo. Test on unseen commands using synthetic data or your own CSVs. |
+| **From identification to motion** | [Does fitting a joint improve walking?](ROBUST_MOTION.md) Compare three CPU trackers in 360 simulation trials. [Aegis video](media/m16-aegis.mp4) · [Go2 video](media/m16-go2.mp4) · [Run in Colab](https://colab.research.google.com/github/nipan1986-sketch/QuadMimic/blob/main/robust_motion.ipynb) |
 
 [Train the policy](M10.md) · [Compare results](M9.md) · [Stair challenge](M10.md#stair-challenge) · [CPU replay guide](CPU.md)
 
