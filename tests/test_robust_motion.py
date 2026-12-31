@@ -5,6 +5,7 @@ import unittest
 from dataclasses import asdict
 from itertools import product
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -82,3 +83,35 @@ class RobustMotionTests(unittest.TestCase):
         for i, cell in enumerate(doc["cells"]):
             if cell["cell_type"] == "code":
                 compile("".join(cell["source"]), f"cell_{i}", "exec")
+
+    def test_notebook_sparse_checkout_keeps_root_requirements(self):
+        doc = json.loads((Path(__file__).resolve().parents[1]/"robust_motion.ipynb").read_text())
+        setup = "".join(next(c for c in doc["cells"] if c["cell_type"] == "code")["source"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/"QuadMimic"
+            scope = {}
+            commands = []
+
+            def run(cmd, **kwargs):
+                commands.append(cmd)
+                if cmd[:3] == ["git", "sparse-checkout", "set"]:
+                    self.assertEqual(kwargs["cwd"], root)
+                    for name in scope["required"]:
+                        (root/name).parent.mkdir(parents=True, exist_ok=True)
+                        (root/name).touch()
+
+            with (patch.object(Path, "cwd", return_value=Path(tmp)),
+                  patch("tempfile.mkdtemp", return_value=tmp),
+                  patch("subprocess.run", side_effect=run)):
+                exec(setup, scope)
+            self.assertEqual(commands[0][:2], ["git", "clone"])
+            self.assertEqual(commands[1], ["git", "sparse-checkout", "init", "--cone"])
+            self.assertEqual(commands[2], ["git", "sparse-checkout", "set", "quadmimic", "configs"])
+            self.assertIn("requirements-robust.txt", commands[3])
+            (root/"requirements-sysid.txt").unlink()
+            with (patch.object(Path, "cwd", return_value=Path(tmp)),
+                  patch("tempfile.mkdtemp", return_value=tmp),
+                  patch("subprocess.run") as cmd):
+                with self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                    exec(setup, {})
+                self.assertNotIn("pip", [part for call in cmd.call_args_list for part in call.args[0]])
